@@ -7,6 +7,7 @@ import {
   CircleDot,
   Crosshair,
   DatabaseZap,
+  Eye,
   FileText,
   Filter,
   Globe2,
@@ -23,6 +24,8 @@ import {
   Shield,
   ShieldAlert,
   Siren,
+  SlidersHorizontal,
+  TriangleAlert,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import Globe from "react-globe.gl";
@@ -33,6 +36,16 @@ import { cn } from "./lib/utils";
 
 type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 type SourceName = "The Hacker News" | "Bleeping Computer" | "Krebs on Security" | "CISA Alerts";
+type NavId =
+  | "dashboard"
+  | "incidents"
+  | "intel"
+  | "actors"
+  | "malware"
+  | "vulnerabilities"
+  | "reports"
+  | "integrations"
+  | "settings";
 
 type Country = {
   name: string;
@@ -77,6 +90,13 @@ type ArcDatum = {
 type StatDelta = {
   change: string;
   trend: "up" | "down";
+};
+
+type SourceStatus = {
+  source: SourceName;
+  state: "loading" | "online" | "error";
+  count: number;
+  message?: string;
 };
 
 const RSS_SOURCES: { name: SourceName; url: string }[] = [
@@ -134,17 +154,19 @@ const severityColors: Record<Severity, string> = {
   LOW: "#6b7280",
 };
 
-const navItems = [
-  { label: "Dashboard", icon: Home },
-  { label: "Incidents", icon: Siren },
-  { label: "Threat Intel", icon: Radar },
-  { label: "Actors", icon: Bot },
-  { label: "Malware", icon: Bug },
-  { label: "Vulnerabilities", icon: SearchCode },
-  { label: "Reports", icon: FileText },
-  { label: "Integrations", icon: PlugZap },
-  { label: "Settings", icon: Settings },
+const navItems: { id: NavId; label: string; icon: typeof Home; description: string }[] = [
+  { id: "dashboard", label: "Dashboard", icon: Home, description: "All live incidents" },
+  { id: "incidents", label: "Incidents", icon: Siren, description: "High-impact alerts" },
+  { id: "intel", label: "Threat Intel", icon: Radar, description: "Campaign and advisory signals" },
+  { id: "actors", label: "Actors", icon: Bot, description: "Nation-state and group activity" },
+  { id: "malware", label: "Malware", icon: Bug, description: "Ransomware, malware, and backdoors" },
+  { id: "vulnerabilities", label: "Vulnerabilities", icon: SearchCode, description: "CVEs, exploits, and exposures" },
+  { id: "reports", label: "Reports", icon: FileText, description: "Advisories and breach reports" },
+  { id: "integrations", label: "Integrations", icon: PlugZap, description: "RSS source health" },
+  { id: "settings", label: "Settings", icon: Settings, description: "View preferences and filters" },
 ];
+
+const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
 const stripHtml = (value: string) =>
   value
@@ -155,6 +177,14 @@ const stripHtml = (value: string) =>
     .replace(/&#039;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
+
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 
 function getSeverity(text: string): Severity {
   const content = text.toLowerCase();
@@ -264,8 +294,9 @@ function formatTime(date: Date) {
 }
 
 function buildArcs(markers: Incident[]): ArcDatum[] {
+  if (markers.length < 2) return [];
   return markers.slice(0, 12).map((incident, index) => {
-    const target = markers[(index + 3) % markers.length] ?? incident;
+    const target = markers[(index + 3) % markers.length] ?? markers[(index + 1) % markers.length] ?? incident;
     return {
       startLat: incident.country!.lat,
       startLng: incident.country!.lng,
@@ -302,38 +333,104 @@ function useViewport() {
   return viewport;
 }
 
+function textForIncident(incident: Incident) {
+  return `${incident.title} ${incident.description} ${incident.category} ${incident.source}`.toLowerCase();
+}
+
+function sectionMatches(incident: Incident, section: NavId) {
+  const text = textForIncident(incident);
+  switch (section) {
+    case "incidents":
+      return incident.severity === "CRITICAL" || incident.severity === "HIGH" || incident.category === "Data Breach";
+    case "intel":
+      return incident.category === "Threat Intel" || /campaign|advisory|threat|attack|spy|espionage/.test(text);
+    case "actors":
+      return /nation-state|apt|actor|group|gang|china|russia|iran|north korea|lazarus|sandworm|volt typhoon/.test(text);
+    case "malware":
+      return /malware|ransomware|backdoor|trojan|botnet|loader|stealer/.test(text);
+    case "vulnerabilities":
+      return incident.category === "Vulnerability" || incident.category === "Exploit" || /cve|vulnerability|exploit|zero-day|exposure|misconfiguration/.test(text);
+    case "reports":
+      return incident.source === "CISA Alerts" || incident.source === "Krebs on Security" || /report|advisory|breach|leak|analysis/.test(text);
+    default:
+      return true;
+  }
+}
+
+function markerTooltip(incident: Incident) {
+  return `
+    <div style="max-width: 290px; border: 1px solid rgba(6,182,212,.35); border-left: 4px solid ${severityColors[incident.severity]}; background: rgba(13,17,23,.96); color: #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.45), 0 0 30px rgba(6,182,212,.16); font-family: Inter, system-ui, sans-serif;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px;">
+        <span style="color: #67e8f9; font-size: 11px; letter-spacing: .12em; text-transform: uppercase;">${escapeHtml(incident.country?.name ?? "Unmapped")}</span>
+        <span style="border-radius: 999px; background: ${severityColors[incident.severity]}; color: white; font-size: 10px; font-weight: 800; padding: 3px 7px; letter-spacing: .08em;">${incident.severity}</span>
+      </div>
+      <div style="font-size: 13px; line-height: 1.35; font-weight: 800; color: white;">${escapeHtml(incident.title)}</div>
+      <div style="margin-top: 8px; color: #94a3b8; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">${escapeHtml(formatTime(incident.publishedAt))}</div>
+    </div>
+  `;
+}
+
 function App() {
   const globeRef = useRef<any>(null);
+  const feedRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const viewport = useViewport();
   const [statDeltas] = useState(buildStatDeltas);
-  const [incidents, setIncidents] = useState<Incident[]>(fallbackIncidents);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [activeSource, setActiveSource] = useState<SourceName | "All">("All");
+  const [activeSection, setActiveSection] = useState<NavId>("dashboard");
   const [viewMode, setViewMode] = useState("Globe");
   const [loading, setLoading] = useState(true);
+  const [usingFallback, setUsingFallback] = useState(false);
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [enabledSeverities, setEnabledSeverities] = useState<Severity[]>(severityOrder);
+  const [sourceStatus, setSourceStatus] = useState<SourceStatus[]>(
+    RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })),
+  );
 
   useEffect(() => {
     async function loadFeeds() {
       setLoading(true);
-      try {
-        const feeds = await Promise.all(
-          RSS_SOURCES.map(async (source) => {
-            const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}`;
+      setUsingFallback(false);
+      setSourceStatus(RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })));
+
+      const feeds = await Promise.all(
+        RSS_SOURCES.map(async (source) => {
+          const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}`;
+          try {
             const response = await fetch(endpoint);
-            if (!response.ok) throw new Error(`${source.name} feed unavailable`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = (await response.json()) as RssResponse;
-            return (data.items ?? []).map((item) => normalizeItem(item, source.name)).filter(Boolean) as Incident[];
-          }),
-        );
-        const deduped = Array.from(
-          new Map(feeds.flat().map((incident) => [incident.title.toLowerCase(), incident])).values(),
-        ).sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
-        setIncidents(deduped.length ? deduped : fallbackIncidents);
-      } catch {
-        setIncidents(fallbackIncidents);
-      } finally {
-        setLoading(false);
-      }
+            const items = (data.items ?? []).map((item) => normalizeItem(item, source.name)).filter(Boolean) as Incident[];
+            return {
+              status: { source: source.name, state: "online", count: items.length } satisfies SourceStatus,
+              items,
+            };
+          } catch (error) {
+            return {
+              status: {
+                source: source.name,
+                state: "error",
+                count: 0,
+                message: error instanceof Error ? error.message : "Feed unavailable",
+              } satisfies SourceStatus,
+              items: [],
+            };
+          }
+        }),
+      );
+
+      const statuses = feeds.map((feed) => feed.status);
+      const deduped = Array.from(
+        new Map(feeds.flatMap((feed) => feed.items).map((incident) => [incident.title.toLowerCase(), incident])).values(),
+      ).sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
+
+      setSourceStatus(statuses);
+      setUsingFallback(deduped.length === 0);
+      setIncidents(deduped.length ? deduped : fallbackIncidents);
+      setLoading(false);
     }
+
     loadFeeds();
   }, []);
 
@@ -342,78 +439,127 @@ function App() {
     if (controls) {
       controls.autoRotate = true;
       controls.autoRotateSpeed = 0.45;
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
     }
     globeRef.current?.pointOfView({ lat: 24, lng: 18, altitude: 2.15 }, 900);
   }, []);
 
-  const filteredIncidents = useMemo(
+  const activeNav = navItems.find((item) => item.id === activeSection) ?? navItems[0];
+  const sourceFiltered = useMemo(
     () => incidents.filter((incident) => activeSource === "All" || incident.source === activeSource),
     [activeSource, incidents],
   );
-
+  const sectionFiltered = useMemo(
+    () => sourceFiltered.filter((incident) => sectionMatches(incident, activeSection)),
+    [activeSection, sourceFiltered],
+  );
+  const filteredIncidents = useMemo(
+    () => sectionFiltered.filter((incident) => enabledSeverities.includes(incident.severity)),
+    [enabledSeverities, sectionFiltered],
+  );
   const markerIncidents = useMemo(() => filteredIncidents.filter((incident) => incident.country), [filteredIncidents]);
   const arcs = useMemo(() => buildArcs(markerIncidents), [markerIncidents]);
   const affectedRegions = new Set(markerIncidents.map((incident) => incident.country?.name)).size;
   const todayCount = incidents.filter((incident) => new Date().toDateString() === incident.publishedAt.toDateString()).length;
+  const failedSources = sourceStatus.filter((source) => source.state === "error");
 
   const stats = [
-    { label: "Incidents Today", value: Math.max(todayCount, 18), icon: ShieldAlert, ...statDeltas[0] },
-    { label: "Active Threats", value: markerIncidents.length + 27, icon: Crosshair, ...statDeltas[1] },
+    { label: "Incidents Today", value: Math.max(todayCount, loading ? 0 : 1), icon: ShieldAlert, ...statDeltas[0] },
+    { label: "Active Threats", value: loading ? "--" : filteredIncidents.length, icon: Crosshair, ...statDeltas[1] },
     { label: "Blocked Events", value: "14.8K", icon: LockKeyhole, ...statDeltas[2] },
-    { label: "Affected Regions", value: Math.max(affectedRegions, 8), icon: Globe2, ...statDeltas[3] },
+    { label: "Affected Regions", value: loading ? "--" : affectedRegions, icon: Globe2, ...statDeltas[3] },
   ];
 
-  const globeWidth = viewport.width > 1024 ? viewport.width - 684 : viewport.width;
-  const globeHeight = viewport.width > 1024 ? viewport.height - 142 : 560;
+  const globeWidth = Math.max(320, viewport.width > 1024 ? viewport.width - 684 : viewport.width);
+  const globeHeight = viewport.width > 1024 ? Math.max(560, viewport.height - 142) : 560;
 
-  const flyToIncident = (incident: Incident) => {
-    if (!incident.country) return;
-    globeRef.current?.pointOfView({ lat: incident.country.lat, lng: incident.country.lng, altitude: 1.45 }, 1200);
+  const focusIncident = (incident: Incident, shouldScroll = true) => {
+    setSelectedIncidentId(incident.id);
+    if (incident.country) {
+      globeRef.current?.pointOfView({ lat: incident.country.lat, lng: incident.country.lng, altitude: 1.35 }, 1000);
+    }
+    if (shouldScroll) {
+      window.setTimeout(() => {
+        cardRefs.current[incident.id]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    }
+  };
+
+  const handleMarkerClick = (incident: object) => {
+    const selected = incident as Incident;
+    if (!filteredIncidents.some((item) => item.id === selected.id)) {
+      setActiveSection("dashboard");
+      setActiveSource("All");
+      setEnabledSeverities(severityOrder);
+    }
+    focusIncident(selected);
+  };
+
+  const resetFilters = () => {
+    setActiveSection("dashboard");
+    setActiveSource("All");
+    setEnabledSeverities(severityOrder);
+    setSelectedIncidentId(null);
+  };
+
+  const toggleSeverity = (severity: Severity) => {
+    setEnabledSeverities((current) => {
+      if (current.includes(severity) && current.length > 1) return current.filter((item) => item !== severity);
+      if (current.includes(severity)) return current;
+      return severityOrder.filter((item) => item === severity || current.includes(item));
+    });
   };
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#0a0a0f] text-slate-100">
+    <main className="min-h-screen overflow-x-hidden bg-[#0a0a0f] text-slate-100">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_45%_40%,rgba(6,182,212,0.15),transparent_32%),linear-gradient(135deg,rgba(59,130,246,0.08),transparent_28%)]" />
       <div className="relative flex min-h-screen flex-col lg:flex-row">
-        <aside className="z-20 flex border-b border-slate-800/80 bg-[#0d1117]/95 px-4 py-3 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:flex-col lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
-          <div className="flex w-full items-center justify-between lg:block">
-            <div className="flex items-center gap-3">
-              <div className="grid size-10 place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 shadow-[0_0_24px_rgba(6,182,212,0.25)]">
-                <Shield className="size-5 text-cyan-300" />
-              </div>
-              <div>
-                <p className="text-lg font-black tracking-wide text-white">BreachFeed</p>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-cyan-300/80">Threat Grid</p>
-              </div>
+        <aside className="z-30 border-b border-slate-800/80 bg-[#0d1117]/95 px-4 py-3 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
+          <div className="flex items-center gap-3">
+            <div className="grid size-10 shrink-0 place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 shadow-[0_0_24px_rgba(6,182,212,0.25)]">
+              <Shield className="size-5 text-cyan-300" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-lg font-black tracking-wide text-white">BreachFeed</p>
+              <p className="text-[10px] uppercase tracking-[0.18em] text-cyan-300/80">Threat Grid</p>
             </div>
           </div>
-          <nav className="mt-0 hidden gap-1 lg:mt-9 lg:flex lg:flex-col">
+
+          <nav className="mt-4 flex gap-2 overflow-x-auto pb-1 lg:mt-9 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const active = item.label === "Dashboard";
+              const active = item.id === activeSection;
               return (
-                <a
+                <button
                   className={cn(
-                    "flex h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-slate-400 transition",
+                    "flex h-11 shrink-0 items-center gap-3 rounded-md border px-3 text-left text-sm font-medium transition lg:w-full",
                     active
-                      ? "border border-cyan-400/30 bg-cyan-400/10 text-cyan-200 shadow-[inset_3px_0_0_#06b6d4]"
-                      : "hover:bg-slate-900 hover:text-slate-100",
+                      ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-200 shadow-[inset_3px_0_0_#06b6d4]"
+                      : "border-transparent text-slate-400 hover:border-slate-800 hover:bg-slate-900 hover:text-slate-100",
                   )}
-                  href="#"
-                  key={item.label}
+                  key={item.id}
+                  onClick={() => {
+                    setActiveSection(item.id);
+                    setSelectedIncidentId(null);
+                  }}
+                  type="button"
                 >
-                  <Icon className="size-4" />
-                  {item.label}
-                </a>
+                  <Icon className="size-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
               );
             })}
           </nav>
-          <div className="ml-3 hidden min-w-44 rounded-md border border-emerald-400/20 bg-emerald-400/5 p-3 lg:mt-auto lg:block">
+
+          <div className="mt-4 hidden rounded-md border border-emerald-400/20 bg-emerald-400/5 p-3 lg:mt-auto lg:block">
             <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
-              <span className="size-2 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_14px_#22c55e]" />
+              <span className={cn("size-2 rounded-full shadow-[0_0_14px_currentColor]", failedSources.length ? "bg-amber-400 text-amber-400" : "animate-pulse bg-emerald-400 text-emerald-400")} />
               System Status
             </div>
-            <p className="mt-2 font-mono text-sm font-bold text-emerald-300">SECURE</p>
+            <p className={cn("mt-2 font-mono text-sm font-bold", failedSources.length ? "text-amber-300" : "text-emerald-300")}>
+              {failedSources.length ? "DEGRADED" : "SECURE"}
+            </p>
           </div>
         </aside>
 
@@ -424,11 +570,11 @@ function App() {
               const Trend = stat.trend === "up" ? ArrowUp : ArrowDown;
               return (
                 <div className="rounded-md border border-slate-800 bg-[#111318]/90 p-4" key={stat.label}>
-                  <div className="flex items-center justify-between text-slate-400">
+                  <div className="flex items-center justify-between gap-3 text-slate-400">
                     <span className="text-xs uppercase tracking-[0.14em]">{stat.label}</span>
-                    <Icon className="size-4 text-cyan-300" />
+                    <Icon className="size-4 shrink-0 text-cyan-300" />
                   </div>
-                  <div className="mt-3 flex items-end justify-between">
+                  <div className="mt-3 flex items-end justify-between gap-3">
                     <span className="font-mono text-3xl font-black text-white">{stat.value}</span>
                     <span className={cn("flex items-center gap-1 font-mono text-xs", stat.trend === "up" ? "text-rose-400" : "text-emerald-400")}>
                       <Trend className="size-3" />
@@ -441,15 +587,32 @@ function App() {
           </div>
 
           <div className="relative min-h-[560px] flex-1 overflow-hidden">
-            <div className="absolute left-5 top-5 z-10">
-              <div className="rounded-md border border-slate-800 bg-[#111318]/75 px-4 py-3 backdrop-blur">
-                <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-cyan-300">
-                  <Activity className="size-4" />
-                  Global Attack Surface
-                </div>
-                <p className="mt-1 text-sm text-slate-400">{loading ? "Synchronizing RSS intelligence feeds" : `${markerIncidents.length} mapped incidents`}</p>
+            <div className="absolute left-4 right-4 top-4 z-10 max-w-xl rounded-md border border-slate-800 bg-[#111318]/80 px-4 py-3 backdrop-blur sm:left-5 sm:right-auto">
+              <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.16em] text-cyan-300">
+                <Activity className="size-4" />
+                {activeNav.label}
+                <span className="text-slate-600">/</span>
+                <span className="text-slate-400">{activeNav.description}</span>
               </div>
+              <p className="mt-1 text-sm text-slate-400">
+                {loading
+                  ? "Synchronizing RSS intelligence feeds"
+                  : `${filteredIncidents.length} visible incidents, ${markerIncidents.length} mapped to the globe`}
+              </p>
+              {failedSources.length > 0 && (
+                <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-400/20 bg-amber-400/8 px-3 py-2 text-xs text-amber-200">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  <span>{failedSources.length} source{failedSources.length > 1 ? "s" : ""} failed to sync. Live data continues from available feeds.</span>
+                </div>
+              )}
+              {usingFallback && (
+                <div className="mt-3 flex items-start gap-2 rounded-md border border-cyan-400/20 bg-cyan-400/8 px-3 py-2 text-xs text-cyan-100">
+                  <Eye className="mt-0.5 size-3.5 shrink-0" />
+                  <span>RSS feeds are unavailable, so a fallback incident set is displayed for continuity.</span>
+                </div>
+              )}
             </div>
+
             <Globe
               ref={globeRef}
               width={globeWidth}
@@ -463,11 +626,18 @@ function App() {
               pointLat={(incident) => (incident as Incident).country!.lat}
               pointLng={(incident) => (incident as Incident).country!.lng}
               pointAltitude={0.06}
-              pointRadius={(incident) => (viewMode === "Heatmap" ? ((incident as Incident).severity === "CRITICAL" ? 0.48 : 0.36) : 0.22)}
+              pointRadius={(incident) => {
+                const item = incident as Incident;
+                if (item.id === selectedIncidentId) return 0.44;
+                return viewMode === "Heatmap" ? (item.severity === "CRITICAL" ? 0.48 : 0.36) : 0.22;
+              }}
               pointColor={(incident) => {
-                const age = Date.now() - (incident as Incident).publishedAt.getTime();
+                const item = incident as Incident;
+                if (item.id === selectedIncidentId) return "#f8fafc";
+                const age = Date.now() - item.publishedAt.getTime();
                 return age < 3_600_000 ? "#06b6d4" : "#3b82f6";
               }}
+              pointLabel={(incident) => markerTooltip(incident as Incident)}
               pointsMerge={false}
               arcsData={viewMode === "Heatmap" ? [] : viewMode === "Connections" ? arcs : arcs.slice(0, 6)}
               arcColor="color"
@@ -475,18 +645,66 @@ function App() {
               arcDashGap={0.22}
               arcDashAnimateTime={2200}
               arcStroke={0.55}
-              ringsData={viewMode === "Heatmap" ? markerIncidents : []}
+              ringsData={viewMode === "Heatmap" || selectedIncidentId ? markerIncidents.filter((incident) => viewMode === "Heatmap" || incident.id === selectedIncidentId) : []}
               ringLat={(incident) => (incident as Incident).country!.lat}
               ringLng={(incident) => (incident as Incident).country!.lng}
               ringColor={(incident: object) => {
-                const severity = (incident as Incident).severity;
-                return () => `${severityColors[severity]}66`;
+                const item = incident as Incident;
+                return () => (item.id === selectedIncidentId ? "rgba(248,250,252,.72)" : `${severityColors[item.severity]}66`);
               }}
               ringMaxRadius={3.6}
               ringPropagationSpeed={1.7}
               ringRepeatPeriod={900}
-              onPointClick={(incident) => flyToIncident(incident as Incident)}
+              onPointClick={handleMarkerClick}
             />
+
+            {activeSection === "integrations" && (
+              <div className="absolute right-4 top-4 z-10 grid w-[min(92vw,360px)] gap-2 rounded-md border border-slate-800 bg-[#0d1117]/90 p-3 backdrop-blur">
+                {sourceStatus.map((source) => (
+                  <div className="flex items-center justify-between rounded-md border border-slate-800 bg-slate-950/60 px-3 py-2" key={source.source}>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-100">{source.source}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{source.state === "online" ? `${source.count} items synced` : source.message ?? "Pending sync"}</p>
+                    </div>
+                    <Badge
+                      className={cn(
+                        source.state === "online" && "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
+                        source.state === "loading" && "border-cyan-400/30 bg-cyan-400/10 text-cyan-300",
+                        source.state === "error" && "border-amber-400/30 bg-amber-400/10 text-amber-300",
+                      )}
+                    >
+                      {source.state}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeSection === "settings" && (
+              <div className="absolute right-4 top-4 z-10 w-[min(92vw,360px)] rounded-md border border-slate-800 bg-[#0d1117]/90 p-4 backdrop-blur">
+                <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-cyan-300">
+                  <SlidersHorizontal className="size-4" />
+                  Severity Visibility
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {severityOrder.map((severity) => (
+                    <button
+                      className={cn(
+                        "rounded-md border px-3 py-2 text-left text-xs font-bold transition",
+                        enabledSeverities.includes(severity) ? "text-white" : "border-slate-800 bg-slate-950/70 text-slate-500",
+                      )}
+                      key={severity}
+                      onClick={() => toggleSeverity(severity)}
+                      style={enabledSeverities.includes(severity) ? { borderColor: severityColors[severity], backgroundColor: `${severityColors[severity]}22` } : undefined}
+                      type="button"
+                    >
+                      {severity}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-md border border-slate-800 bg-[#0d1117]/88 p-2 backdrop-blur">
               {["Globe", "Heatmap", "Connections"].map((mode) => (
                 <Button active={viewMode === mode} key={mode} onClick={() => setViewMode(mode)} variant="toggle">
@@ -496,13 +714,13 @@ function App() {
                   {mode}
                 </Button>
               ))}
-              <Button aria-label="Zoom in" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ altitude: 1.35 }, 600)} variant="icon">
+              <Button aria-label="Zoom in" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ altitude: 1.35 }, 600)} title="Zoom in" variant="icon">
                 <ArrowUp className="size-4" />
               </Button>
-              <Button aria-label="Zoom out" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ altitude: 2.7 }, 600)} variant="icon">
+              <Button aria-label="Zoom out" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ altitude: 2.7 }, 600)} title="Zoom out" variant="icon">
                 <Minus className="size-4" />
               </Button>
-              <Button aria-label="Center globe" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ lat: 24, lng: 18, altitude: 2.15 }, 700)} variant="icon">
+              <Button aria-label="Center globe" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ lat: 24, lng: 18, altitude: 2.15 }, 700)} title="Center globe" variant="icon">
                 <RotateCcw className="size-4" />
               </Button>
             </div>
@@ -515,14 +733,14 @@ function App() {
 
         <aside className="z-20 border-t border-slate-800 bg-[#0d1117]/96 lg:fixed lg:inset-y-0 lg:right-0 lg:w-[420px] lg:border-l lg:border-t-0">
           <div className="border-b border-slate-800 p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <span className="size-2 animate-pulse rounded-full bg-red-500 shadow-[0_0_18px_#ef4444]" />
-                <h1 className="text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className={cn("size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "animate-pulse bg-cyan-400 text-cyan-400" : "animate-pulse bg-red-500 text-red-500")} />
+                <h1 className="truncate text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
               </div>
-              <Button className="h-9" variant="ghost">
+              <Button className="h-9 shrink-0" onClick={resetFilters} title="Reset all feed filters" variant="ghost">
                 <Filter className="size-4" />
-                Filter
+                Reset
               </Button>
             </div>
             <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
@@ -535,55 +753,86 @@ function App() {
                       : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
                   )}
                   key={source}
-                  onClick={() => setActiveSource(source)}
+                  onClick={() => {
+                    setActiveSource(source);
+                    setSelectedIncidentId(null);
+                  }}
+                  type="button"
                 >
                   {source}
                 </button>
               ))}
             </div>
           </div>
-          <div className="h-[calc(100vh-132px)] overflow-y-auto p-4">
-            {filteredIncidents.map((incident, index) => {
-              const fresh = Date.now() - incident.publishedAt.getTime() < 3_600_000;
-              return (
-                <motion.article
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mb-3 cursor-pointer rounded-md border border-slate-800 bg-[#111318] p-4 transition hover:border-cyan-400/40 hover:shadow-[0_0_28px_rgba(6,182,212,0.14)]"
-                  initial={{ opacity: 0, y: 12 }}
-                  key={incident.id}
-                  onClick={() => flyToIncident(incident)}
-                  style={{ borderLeft: `4px solid ${severityColors[incident.severity]}` }}
-                  transition={{ delay: Math.min(index * 0.035, 0.45) }}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <Badge>{incident.source}</Badge>
-                    <div className="flex shrink-0 gap-1.5">
-                      {fresh && <Badge className="border-cyan-300/40 bg-cyan-400/10 text-cyan-200">New</Badge>}
-                      <Badge className="text-white" style={{ backgroundColor: severityColors[incident.severity], borderColor: severityColors[incident.severity] }}>
-                        {incident.severity}
-                      </Badge>
-                    </div>
-                  </div>
-                  <h2 className="mt-3 line-clamp-2 text-sm font-bold leading-5 text-slate-100">{incident.title}</h2>
-                  <p className="mt-2 line-clamp-1 text-xs leading-5 text-slate-400">{incident.description}</p>
-                  <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-2 text-xs text-slate-500">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 truncate">
-                        <CircleDot className="size-3 text-cyan-300" />
-                        <span>{incident.country?.name ?? "Unmapped"}</span>
+          <div className="h-auto max-h-[70vh] overflow-y-auto p-4 lg:h-[calc(100vh-132px)] lg:max-h-none" ref={feedRef}>
+            {loading && (
+              <div className="grid gap-3">
+                {[0, 1, 2, 3].map((item) => (
+                  <div className="h-36 animate-pulse rounded-md border border-slate-800 bg-[#111318]" key={item} />
+                ))}
+              </div>
+            )}
+
+            {!loading && filteredIncidents.length === 0 && (
+              <div className="rounded-md border border-slate-800 bg-[#111318] p-6 text-center">
+                <TriangleAlert className="mx-auto size-8 text-cyan-300" />
+                <h2 className="mt-3 text-sm font-bold text-white">No incidents match this view</h2>
+                <p className="mt-2 text-xs leading-5 text-slate-400">Try another section, source, or severity setting to widen the signal window.</p>
+                <Button className="mt-4" onClick={resetFilters}>
+                  Reset filters
+                </Button>
+              </div>
+            )}
+
+            {!loading &&
+              filteredIncidents.map((incident, index) => {
+                const fresh = Date.now() - incident.publishedAt.getTime() < 3_600_000;
+                const selected = selectedIncidentId === incident.id;
+                return (
+                  <motion.article
+                    animate={{ opacity: 1, y: 0 }}
+                    className={cn(
+                      "mb-3 cursor-pointer rounded-md border bg-[#111318] p-4 transition hover:border-cyan-400/40 hover:shadow-[0_0_28px_rgba(6,182,212,0.14)]",
+                      selected ? "border-cyan-300 shadow-[0_0_32px_rgba(6,182,212,0.24)]" : "border-slate-800",
+                    )}
+                    initial={{ opacity: 0, y: 12 }}
+                    key={incident.id}
+                    onClick={() => focusIncident(incident, false)}
+                    ref={(node) => {
+                      cardRefs.current[incident.id] = node;
+                    }}
+                    style={{ borderLeft: `4px solid ${severityColors[incident.severity]}` }}
+                    transition={{ delay: Math.min(index * 0.025, 0.35) }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <Badge>{incident.source}</Badge>
+                      <div className="flex shrink-0 gap-1.5">
+                        {fresh && <Badge className="border-cyan-300/40 bg-cyan-400/10 text-cyan-200">New</Badge>}
+                        <Badge className="text-white" style={{ backgroundColor: severityColors[incident.severity], borderColor: severityColors[incident.severity] }}>
+                          {incident.severity}
+                        </Badge>
                       </div>
-                      <div className="mt-1 flex items-center gap-2 truncate font-mono">
-                        <DatabaseZap className="size-3 text-blue-400" />
-                        <span>{incident.ipId}</span>
-                        <span className="font-sans text-slate-600">/</span>
-                        <span className="font-sans">{incident.category}</span>
-                      </div>
                     </div>
-                    <time className="font-mono text-[11px] text-slate-400">{formatTime(incident.publishedAt)}</time>
-                  </div>
-                </motion.article>
-              );
-            })}
+                    <h2 className="mt-3 line-clamp-2 text-sm font-bold leading-5 text-slate-100">{incident.title}</h2>
+                    <p className="mt-2 line-clamp-1 text-xs leading-5 text-slate-400">{incident.description}</p>
+                    <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 text-xs text-slate-500">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 truncate">
+                          <CircleDot className="size-3 shrink-0 text-cyan-300" />
+                          <span className="truncate">{incident.country?.name ?? "Unmapped"}</span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 truncate font-mono">
+                          <DatabaseZap className="size-3 shrink-0 text-blue-400" />
+                          <span>{incident.ipId}</span>
+                          <span className="font-sans text-slate-600">/</span>
+                          <span className="truncate font-sans">{incident.category}</span>
+                        </div>
+                      </div>
+                      <time className="font-mono text-[11px] text-slate-400">{formatTime(incident.publishedAt)}</time>
+                    </div>
+                  </motion.article>
+                );
+              })}
           </div>
         </aside>
       </div>
