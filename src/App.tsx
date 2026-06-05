@@ -47,9 +47,21 @@ type NavId =
 
 type Country = {
   name: string;
+  label?: string;
   aliases?: string[];
   lat: number;
   lng: number;
+};
+
+type CountryLabel = {
+  country: Country;
+  count: number;
+};
+
+type GlobePov = {
+  lat: number;
+  lng: number;
+  altitude: number;
 };
 
 type Incident = {
@@ -108,44 +120,46 @@ const RSS_SOURCES: { name: SourceName; url: string }[] = [
 ];
 
 const COUNTRIES: Country[] = [
-  { name: "United States", aliases: ["USA", "U.S.", "US", "America"], lat: 38, lng: -97 },
-  { name: "Canada", lat: 56.13, lng: -106.35 },
-  { name: "Mexico", lat: 23.63, lng: -102.55 },
-  { name: "Brazil", lat: -14.24, lng: -51.93 },
-  { name: "Argentina", lat: -38.42, lng: -63.62 },
-  { name: "United Kingdom", aliases: ["UK", "Britain", "England"], lat: 55.38, lng: -3.44 },
-  { name: "Ireland", lat: 53.41, lng: -8.24 },
-  { name: "France", lat: 46.23, lng: 2.21 },
-  { name: "Germany", lat: 51.17, lng: 10.45 },
-  { name: "Spain", lat: 40.46, lng: -3.75 },
-  { name: "Italy", lat: 41.87, lng: 12.57 },
-  { name: "Netherlands", lat: 52.13, lng: 5.29 },
-  { name: "Belgium", lat: 50.5, lng: 4.47 },
-  { name: "Switzerland", lat: 46.82, lng: 8.23 },
-  { name: "Sweden", lat: 60.13, lng: 18.64 },
-  { name: "Norway", lat: 60.47, lng: 8.47 },
-  { name: "Ukraine", lat: 48.38, lng: 31.17 },
-  { name: "Russia", lat: 61.52, lng: 105.32 },
-  { name: "Turkey", lat: 38.96, lng: 35.24 },
-  { name: "Israel", lat: 31.05, lng: 34.85 },
-  { name: "Saudi Arabia", lat: 23.89, lng: 45.08 },
-  { name: "United Arab Emirates", aliases: ["UAE", "Dubai", "Abu Dhabi"], lat: 23.42, lng: 53.85 },
-  { name: "India", lat: 20.59, lng: 78.96 },
-  { name: "Pakistan", lat: 30.38, lng: 69.35 },
-  { name: "China", lat: 35.86, lng: 104.2 },
-  { name: "Japan", lat: 36.2, lng: 138.25 },
-  { name: "South Korea", aliases: ["Korea"], lat: 35.91, lng: 127.77 },
-  { name: "Singapore", lat: 1.35, lng: 103.82 },
-  { name: "Indonesia", lat: -0.79, lng: 113.92 },
-  { name: "Philippines", lat: 12.88, lng: 121.77 },
-  { name: "Thailand", lat: 15.87, lng: 100.99 },
-  { name: "Vietnam", lat: 14.06, lng: 108.28 },
-  { name: "Australia", lat: -25.27, lng: 133.78 },
-  { name: "New Zealand", lat: -40.9, lng: 174.89 },
-  { name: "South Africa", lat: -30.56, lng: 22.94 },
-  { name: "Nigeria", lat: 9.08, lng: 8.68 },
-  { name: "Kenya", lat: -0.02, lng: 37.91 },
-  { name: "Egypt", lat: 26.82, lng: 30.8 },
+  { name: "United States", label: "USA", aliases: ["USA", "U.S.", "US", "America", "American", "Washington", "Pentagon", "White House", "FBI", "NSA", "CISA", "DHS", "Federal", "Congress", "Capitol Hill", "Treasury", "DoD", "Department of Defense"], lat: 38, lng: -97 },
+  { name: "Canada", aliases: ["Canadian", "Ottawa", "Toronto", "RCMP", "CSE", "CSIS"], lat: 56.13, lng: -106.35 },
+  { name: "Mexico", aliases: ["Mexican", "Mexico City", "CDMX"], lat: 23.63, lng: -102.55 },
+  { name: "Brazil", aliases: ["Brazilian", "Brasilia", "Sao Paulo", "Rio de Janeiro"], lat: -14.24, lng: -51.93 },
+  { name: "Argentina", aliases: ["Argentine", "Argentinian", "Buenos Aires"], lat: -38.42, lng: -63.62 },
+  { name: "United Kingdom", label: "UK", aliases: ["UK", "U.K.", "Britain", "British", "England", "English", "London", "GCHQ", "NCSC", "NHS", "MI5", "MI6"], lat: 55.38, lng: -3.44 },
+  { name: "Ireland", aliases: ["Irish", "Dublin"], lat: 53.41, lng: -8.24 },
+  { name: "France", aliases: ["French", "Paris", "ANSSI", "Macron"], lat: 46.23, lng: 2.21 },
+  { name: "Germany", aliases: ["German", "Berlin", "BSI", "Bundestag", "Bavaria"], lat: 51.17, lng: 10.45 },
+  { name: "Spain", aliases: ["Spanish", "Madrid", "Barcelona"], lat: 40.46, lng: -3.75 },
+  { name: "Italy", aliases: ["Italian", "Rome", "Milan"], lat: 41.87, lng: 12.57 },
+  { name: "Netherlands", aliases: ["Dutch", "Amsterdam", "The Hague", "AIVD"], lat: 52.13, lng: 5.29 },
+  { name: "Belgium", aliases: ["Belgian", "Brussels", "NATO", "European Commission", "EU", "European Union", "Europol", "ENISA", "Europe", "European"], lat: 50.5, lng: 4.47 },
+  { name: "Switzerland", aliases: ["Swiss", "Zurich", "Geneva", "Bern"], lat: 46.82, lng: 8.23 },
+  { name: "Sweden", aliases: ["Swedish", "Stockholm"], lat: 60.13, lng: 18.64 },
+  { name: "Norway", aliases: ["Norwegian", "Oslo"], lat: 60.47, lng: 8.47 },
+  { name: "Ukraine", aliases: ["Ukrainian", "Kyiv", "Kiev", "Zelensky", "CERT-UA"], lat: 48.38, lng: 31.17 },
+  { name: "Russia", aliases: ["Russian", "Moscow", "Kremlin", "FSB", "GRU", "APT28", "Fancy Bear", "Cozy Bear", "Sandworm", "Nobelium", "Turla"], lat: 61.52, lng: 105.32 },
+  { name: "Turkey", aliases: ["Turkish", "Ankara", "Istanbul"], lat: 38.96, lng: 35.24 },
+  { name: "Israel", aliases: ["Israeli", "IDF", "Mossad", "Tel Aviv", "Jerusalem"], lat: 31.05, lng: 34.85 },
+  { name: "Saudi Arabia", aliases: ["Saudi", "Riyadh", "Aramco"], lat: 23.89, lng: 45.08 },
+  { name: "United Arab Emirates", label: "UAE", aliases: ["UAE", "Emirati", "Dubai", "Abu Dhabi"], lat: 23.42, lng: 53.85 },
+  { name: "Iran", aliases: ["Iranian", "Tehran", "IRGC", "APT33", "APT34", "Charming Kitten", "MuddyWater"], lat: 32.43, lng: 53.69 },
+  { name: "India", aliases: ["Indian", "New Delhi", "Mumbai", "CERT-In", "Bengaluru", "Bangalore"], lat: 20.59, lng: 78.96 },
+  { name: "Pakistan", aliases: ["Pakistani", "Islamabad", "Karachi"], lat: 30.38, lng: 69.35 },
+  { name: "China", aliases: ["Chinese", "PRC", "PLA", "Beijing", "Shanghai", "Hong Kong", "APT41", "Volt Typhoon", "Salt Typhoon", "Flax Typhoon", "Mustang Panda"], lat: 35.86, lng: 104.2 },
+  { name: "Japan", aliases: ["Japanese", "Tokyo", "Osaka", "JPCERT"], lat: 36.2, lng: 138.25 },
+  { name: "South Korea", aliases: ["Korea", "Korean", "Seoul"], lat: 35.91, lng: 127.77 },
+  { name: "North Korea", aliases: ["DPRK", "Pyongyang", "Lazarus", "Lazarus Group", "Kimsuky", "Andariel", "North Korean"], lat: 40.34, lng: 127.51 },
+  { name: "Singapore", aliases: ["Singaporean"], lat: 1.35, lng: 103.82 },
+  { name: "Indonesia", aliases: ["Indonesian", "Jakarta"], lat: -0.79, lng: 113.92 },
+  { name: "Philippines", aliases: ["Philippine", "Filipino", "Manila"], lat: 12.88, lng: 121.77 },
+  { name: "Thailand", aliases: ["Thai", "Bangkok"], lat: 15.87, lng: 100.99 },
+  { name: "Vietnam", aliases: ["Vietnamese", "Hanoi", "Ho Chi Minh", "OceanLotus"], lat: 14.06, lng: 108.28 },
+  { name: "Australia", aliases: ["Australian", "Canberra", "Sydney", "Melbourne", "ASD", "ACSC"], lat: -25.27, lng: 133.78 },
+  { name: "New Zealand", aliases: ["Kiwi", "Wellington", "Auckland", "GCSB"], lat: -40.9, lng: 174.89 },
+  { name: "South Africa", aliases: ["South African", "Pretoria", "Johannesburg", "Cape Town"], lat: -30.56, lng: 22.94 },
+  { name: "Nigeria", aliases: ["Nigerian", "Abuja", "Lagos"], lat: 9.08, lng: 8.68 },
+  { name: "Kenya", aliases: ["Kenyan", "Nairobi"], lat: -0.02, lng: 37.91 },
+  { name: "Egypt", aliases: ["Egyptian", "Cairo"], lat: 26.82, lng: 30.8 },
 ];
 
 const severityColors: Record<Severity, string> = {
@@ -205,11 +219,19 @@ function getSeverity(text: string): Severity {
 }
 
 function detectCountry(text: string) {
-  const content = ` ${text.toLowerCase()} `;
-  return COUNTRIES.find((country) => {
+  const content = text.toLowerCase();
+  const matches = COUNTRIES.flatMap((country) => {
     const names = [country.name, ...(country.aliases ?? [])];
-    return names.some((name) => new RegExp(`\\b${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(content));
+    return names
+      .map((name) => {
+        const pattern = new RegExp(`\\b${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
+        const match = pattern.exec(content);
+        return match ? { country, index: match.index } : null;
+      })
+      .filter(Boolean) as { country: Country; index: number }[];
   });
+
+  return matches.sort((a, b) => a.index - b.index)[0]?.country;
 }
 
 function getCategory(text: string) {
@@ -256,7 +278,8 @@ function normalizeItem(item: RssItem, source: SourceName): Incident | null {
   const title = stripHtml(item.title);
   const description = stripHtml(item.description || item.content || "Incident details are being correlated by open-source intelligence feeds.");
   const publishedAt = item.pubDate ? new Date(item.pubDate) : new Date();
-  const text = `${title} ${description}`;
+  const category = getRssCategory(item) ?? getCategory(`${title} ${description}`);
+  const text = `${title} ${description} ${category} ${source}`;
   return {
     id: `${source}-${title}`,
     title,
@@ -267,7 +290,7 @@ function normalizeItem(item: RssItem, source: SourceName): Incident | null {
     severity: getSeverity(text),
     country: detectCountry(text),
     ipId: makeIpId(`${source}-${title}`),
-    category: getRssCategory(item) ?? getCategory(text),
+    category,
   };
 }
 
@@ -337,6 +360,38 @@ function buildArcs(markers: Incident[]): ArcDatum[] {
       color: ["rgba(6,182,212,0.08)", "rgba(59,130,246,0.82)", "rgba(124,58,237,0.18)"],
     };
   });
+}
+
+function angularDistance(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const toRad = (value: number) => (value * Math.PI) / 180;
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const deltaLat = toRad(b.lat - a.lat);
+  const deltaLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLng / 2) ** 2;
+  return 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * (180 / Math.PI);
+}
+
+function countryLabelElement(label: CountryLabel) {
+  const element = document.createElement("div");
+  element.textContent = `${label.country.label ?? label.country.name} (${label.count})`;
+  element.style.cssText = [
+    "pointer-events:none",
+    "transform:translate(-50%, -140%)",
+    "font-family:ui-monospace,SFMono-Regular,Menlo,monospace",
+    "font-size:10px",
+    "letter-spacing:.08em",
+    "color:#67e8f9",
+    "white-space:nowrap",
+    "text-shadow:0 0 10px rgba(6,182,212,.75),0 1px 2px rgba(0,0,0,.85)",
+    "background:rgba(10,10,15,.62)",
+    "border:1px solid rgba(6,182,212,.22)",
+    "border-radius:999px",
+    "padding:2px 6px",
+  ].join(";");
+  return element;
 }
 
 function useViewport() {
@@ -428,6 +483,29 @@ async function fetchIncidentBatch(): Promise<FeedBatch> {
   };
 }
 
+function VektorLogo() {
+  return (
+    <svg aria-hidden="true" className="size-full drop-shadow-[0_0_10px_rgba(6,182,212,0.72)]" viewBox="0 0 44 44">
+      <defs>
+        <linearGradient id="vektor-beam-left" x1="10" x2="22" y1="7" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#3b82f6" />
+          <stop offset="1" stopColor="#06b6d4" />
+        </linearGradient>
+        <linearGradient id="vektor-beam-right" x1="34" x2="22" y1="7" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#3b82f6" />
+          <stop offset="1" stopColor="#06b6d4" />
+        </linearGradient>
+      </defs>
+      <path d="M8 7L22 34" fill="none" stroke="url(#vektor-beam-left)" strokeLinecap="square" strokeWidth="4.5" />
+      <path d="M36 7L22 34" fill="none" stroke="url(#vektor-beam-right)" strokeLinecap="square" strokeWidth="4.5" />
+      <path d="M13 7H8V12" fill="none" stroke="#06b6d4" strokeOpacity="0.7" strokeWidth="1.5" />
+      <path d="M31 7H36V12" fill="none" stroke="#06b6d4" strokeOpacity="0.7" strokeWidth="1.5" />
+      <circle cx="22" cy="35" fill="#06b6d4" r="3.2" />
+      <circle cx="22" cy="35" fill="none" r="6.4" stroke="#3b82f6" strokeOpacity="0.35" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
 function App() {
   const globeRef = useRef<any>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
@@ -446,6 +524,7 @@ function App() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [refreshMessage, setRefreshMessage] = useState("");
   const [activeSeverity, setActiveSeverity] = useState<Severity | "All">("All");
+  const [globePov, setGlobePov] = useState<GlobePov>({ lat: 24, lng: 18, altitude: 2.15 });
   const [sourceStatus, setSourceStatus] = useState<SourceStatus[]>(
     RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })),
   );
@@ -504,7 +583,9 @@ function App() {
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
     }
-    globeRef.current?.pointOfView({ lat: 24, lng: 18, altitude: 2.15 }, 900);
+    const initialPov = { lat: 24, lng: 18, altitude: 2.15 };
+    setGlobePov(initialPov);
+    globeRef.current?.pointOfView(initialPov, 900);
   };
 
   useEffect(() => {
@@ -531,6 +612,30 @@ function App() {
     [activeSeverity, sectionFiltered],
   );
   const markerIncidents = useMemo(() => filteredIncidents.filter((incident) => incident.country), [filteredIncidents]);
+  const countryLabels = useMemo(() => {
+    const grouped = new Map<string, CountryLabel>();
+    for (const incident of markerIncidents) {
+      if (!incident.country) continue;
+      const current = grouped.get(incident.country.name);
+      grouped.set(incident.country.name, {
+        country: incident.country,
+        count: (current?.count ?? 0) + 1,
+      });
+    }
+    return Array.from(grouped.values());
+  }, [markerIncidents]);
+  const visibleCountryLabels = useMemo(() => {
+    const maxDistance = globePov.altitude < 1.55 ? 58 : globePov.altitude < 2.05 ? 42 : 28;
+    return countryLabels
+      .map((label) => ({
+        label,
+        distance: angularDistance(globePov, label.country),
+      }))
+      .filter((item) => item.distance < maxDistance)
+      .sort((a, b) => b.label.count - a.label.count || a.distance - b.distance)
+      .slice(0, globePov.altitude < 1.55 ? 10 : 6)
+      .map((item) => item.label);
+  }, [countryLabels, globePov]);
   const arcs = useMemo(() => buildArcs(markerIncidents), [markerIncidents]);
   const affectedRegions = new Set(markerIncidents.map((incident) => incident.country?.name)).size;
   const todayCount = usingFallback
@@ -551,7 +656,9 @@ function App() {
   const focusIncident = (incident: Incident, shouldScroll = true) => {
     setSelectedIncidentId(incident.id);
     if (incident.country) {
-      globeRef.current?.pointOfView({ lat: incident.country.lat, lng: incident.country.lng, altitude: 1.35 }, 1000);
+      const nextPov = { lat: incident.country.lat, lng: incident.country.lng, altitude: 1.35 };
+      setGlobePov(nextPov);
+      globeRef.current?.pointOfView(nextPov, 1000);
     }
     if (shouldScroll) {
       window.setTimeout(() => {
@@ -596,14 +703,10 @@ function App() {
         <aside className="z-30 border-b border-slate-800/80 bg-[#0d1117]/95 px-4 py-3 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
           <div className="flex items-center gap-3">
             <div className="grid size-10 shrink-0 -rotate-[1.5deg] place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 p-1 shadow-[0_0_18px_rgba(6,182,212,0.18),0_0_42px_rgba(6,182,212,0.11)]">
-              <img
-                alt="BreachFeed logo"
-                className="size-full rounded-sm object-contain drop-shadow-[0_0_10px_rgba(6,182,212,0.72)]"
-                src="/BreachLogo.png"
-              />
+              <VektorLogo />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-lg font-black tracking-wide text-white">BreachFeed</p>
+              <p className="truncate text-lg font-black tracking-wide text-white">Vektor</p>
               <p className="text-[10px] uppercase tracking-[0.18em] text-cyan-300/80">Global Threat Intelligence</p>
             </div>
           </div>
@@ -755,7 +858,13 @@ function App() {
                 ringMaxRadius={3.6}
                 ringPropagationSpeed={1.7}
                 ringRepeatPeriod={900}
+                htmlElementsData={visibleCountryLabels}
+                htmlLat={(label) => (label as CountryLabel).country.lat}
+                htmlLng={(label) => (label as CountryLabel).country.lng}
+                htmlAltitude={0.1}
+                htmlElement={(label) => countryLabelElement(label as CountryLabel)}
                 onGlobeReady={configureGlobe}
+                onZoom={(pov) => setGlobePov(pov as GlobePov)}
                 onPointClick={handleMarkerClick}
               />
             </Suspense>
@@ -791,13 +900,43 @@ function App() {
                   {mode}
                 </Button>
               ))}
-              <Button aria-label="Zoom in" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ altitude: 1.35 }, 600)} title="Zoom in" variant="icon">
+              <Button
+                aria-label="Zoom in"
+                className="w-10 px-0"
+                onClick={() => {
+                  const nextPov = { ...globePov, altitude: 1.35 };
+                  setGlobePov(nextPov);
+                  globeRef.current?.pointOfView(nextPov, 600);
+                }}
+                title="Zoom in"
+                variant="icon"
+              >
                 <ArrowUp className="size-4" />
               </Button>
-              <Button aria-label="Zoom out" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ altitude: 2.7 }, 600)} title="Zoom out" variant="icon">
+              <Button
+                aria-label="Zoom out"
+                className="w-10 px-0"
+                onClick={() => {
+                  const nextPov = { ...globePov, altitude: 2.7 };
+                  setGlobePov(nextPov);
+                  globeRef.current?.pointOfView(nextPov, 600);
+                }}
+                title="Zoom out"
+                variant="icon"
+              >
                 <Minus className="size-4" />
               </Button>
-              <Button aria-label="Center globe" className="w-10 px-0" onClick={() => globeRef.current?.pointOfView({ lat: 24, lng: 18, altitude: 2.15 }, 700)} title="Center globe" variant="icon">
+              <Button
+                aria-label="Center globe"
+                className="w-10 px-0"
+                onClick={() => {
+                  const nextPov = { lat: 24, lng: 18, altitude: 2.15 };
+                  setGlobePov(nextPov);
+                  globeRef.current?.pointOfView(nextPov, 700);
+                }}
+                title="Center globe"
+                variant="icon"
+              >
                 <RotateCcw className="size-4" />
               </Button>
             </div>

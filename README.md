@@ -1,6 +1,6 @@
-# BreachFeed - Global Cybersecurity Incident Tracker
+# Vektor
 
-BreachFeed is a dark, real-time cybersecurity dashboard for tracking public hacking incidents, data breaches, vulnerabilities, ransomware campaigns, and cyberattack activity worldwide.
+Vektor is a dark, real-time cybersecurity dashboard for tracking public hacking incidents, data breaches, vulnerabilities, ransomware campaigns, and cyberattack activity worldwide.
 
 The app fetches open RSS intelligence feeds in the browser through the free rss2json proxy, merges and deduplicates incidents, assigns severity based on incident keywords, detects mentioned countries, and plots mapped events on an animated 3D globe.
 
@@ -69,4 +69,4 @@ npm run preview
 
 ## Notes
 
-If the rss2json proxy or an upstream feed is temporarily unavailable, BreachFeed displays a small fallback incident set so the dashboard remains usable during local development.
+If the rss2json proxy or an upstream feed is temporarily unavailable, Vektor displays a small fallback incident set so the dashboard remains usable during local development.
