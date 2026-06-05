@@ -88,11 +88,6 @@ type ArcDatum = {
   color: string[];
 };
 
-type StatDelta = {
-  change: string;
-  trend: "up" | "down";
-};
-
 type SourceStatus = {
   source: SourceName;
   state: "loading" | "online" | "error";
@@ -341,15 +336,6 @@ function buildArcs(markers: Incident[]): ArcDatum[] {
   });
 }
 
-function buildStatDeltas(): StatDelta[] {
-  return [
-    { change: `+${(8 + Math.random() * 9).toFixed(1)}%`, trend: "up" },
-    { change: `+${(5 + Math.random() * 8).toFixed(1)}%`, trend: "up" },
-    { change: `-${(1 + Math.random() * 5).toFixed(1)}%`, trend: "down" },
-    { change: `+${(2 + Math.random() * 6).toFixed(1)}%`, trend: "up" },
-  ];
-}
-
 function useViewport() {
   const [viewport, setViewport] = useState({
     width: typeof window === "undefined" ? 1200 : window.innerWidth,
@@ -446,7 +432,6 @@ function App() {
   const incidentsRef = useRef<Incident[]>([]);
   const refreshMessageTimeoutRef = useRef<number | null>(null);
   const viewport = useViewport();
-  const [statDeltas] = useState(buildStatDeltas);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [activeSource, setActiveSource] = useState<SourceName | "All">("All");
   const [activeSection, setActiveSection] = useState<NavId>("dashboard");
@@ -549,10 +534,10 @@ function App() {
   const failedSources = sourceStatus.filter((source) => source.state === "error");
 
   const stats = [
-    { label: "Incidents Today", value: Math.max(todayCount, loading ? 0 : 1), icon: ShieldAlert, ...statDeltas[0] },
-    { label: "Active Threats", value: loading ? "--" : filteredIncidents.length, icon: Crosshair, ...statDeltas[1] },
-    { label: "Blocked Events", value: "14.8K", icon: LockKeyhole, ...statDeltas[2] },
-    { label: "Affected Regions", value: loading ? "--" : affectedRegions, icon: Globe2, ...statDeltas[3] },
+    { label: "Incidents Today", value: Math.max(todayCount, loading ? 0 : 1), icon: ShieldAlert },
+    { label: "Active Threats", value: loading ? "--" : filteredIncidents.length, icon: Crosshair },
+    { label: "Blocked Events", value: "14.8K", icon: LockKeyhole },
+    { label: "Affected Regions", value: loading ? "--" : affectedRegions, icon: Globe2 },
   ];
 
   const globeWidth = Math.max(320, viewport.width > 1024 ? viewport.width - 684 : viewport.width);
@@ -672,19 +657,14 @@ function App() {
           <div className="grid gap-3 border-b border-slate-800/80 bg-[#0a0a0f]/86 p-4 backdrop-blur sm:grid-cols-2 xl:grid-cols-4">
             {stats.map((stat) => {
               const Icon = stat.icon;
-              const Trend = stat.trend === "up" ? ArrowUp : ArrowDown;
               return (
                 <div className="rounded-md border border-slate-800 bg-[#111318]/90 p-4" key={stat.label}>
                   <div className="flex items-center justify-between gap-3 text-slate-400">
                     <span className="text-xs uppercase tracking-[0.14em]">{stat.label}</span>
                     <Icon className="size-4 shrink-0 text-cyan-300" />
                   </div>
-                  <div className="mt-3 flex items-end justify-between gap-3">
+                  <div className="mt-3">
                     <span className="font-mono text-3xl font-black text-white">{stat.value}</span>
-                    <span className={cn("flex items-center gap-1 font-mono text-xs", stat.trend === "up" ? "text-rose-400" : "text-emerald-400")}>
-                      <Trend className="size-3" />
-                      {stat.change}
-                    </span>
                   </div>
                 </div>
               );
