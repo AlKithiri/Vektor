@@ -8,6 +8,7 @@ import {
   Crosshair,
   DatabaseZap,
   Eye,
+  ExternalLink,
   FileText,
   Filter,
   Globe2,
@@ -20,13 +21,11 @@ import {
   Radar,
   RotateCcw,
   SearchCode,
-  Settings,
   ShieldAlert,
   Siren,
-  SlidersHorizontal,
   TriangleAlert,
 } from "lucide-react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
@@ -44,8 +43,7 @@ type NavId =
   | "malware"
   | "vulnerabilities"
   | "reports"
-  | "integrations"
-  | "settings";
+  | "integrations";
 
 type Country = {
   name: string;
@@ -171,7 +169,6 @@ const navItems: { id: NavId; label: string; icon: typeof Home; description: stri
   { id: "vulnerabilities", label: "Vulnerabilities", icon: SearchCode, description: "CVEs, exploits, and exposures" },
   { id: "reports", label: "Reports", icon: FileText, description: "Advisories and breach reports" },
   { id: "integrations", label: "Integrations", icon: PlugZap, description: "RSS source health" },
-  { id: "settings", label: "Settings", icon: Settings, description: "View preferences and filters" },
 ];
 
 const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
@@ -323,6 +320,13 @@ function formatTime(date: Date) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+function formatPublishedTime(date: Date) {
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 function buildArcs(markers: Incident[]): ArcDatum[] {
   if (markers.length < 2) return [];
   return markers.slice(0, 12).map((incident, index) => {
@@ -450,6 +454,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [usingFallback, setUsingFallback] = useState(false);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [detailIncident, setDetailIncident] = useState<Incident | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [refreshMessage, setRefreshMessage] = useState("");
   const [enabledSeverities, setEnabledSeverities] = useState<Severity[]>(severityOrder);
@@ -567,6 +572,7 @@ function App() {
 
   const handleMarkerClick = (incident: object) => {
     const selected = incident as Incident;
+    setDetailIncident(null);
     if (!filteredIncidents.some((item) => item.id === selected.id)) {
       setActiveSection("dashboard");
       setActiveSource("All");
@@ -580,6 +586,7 @@ function App() {
     setActiveSource("All");
     setEnabledSeverities(severityOrder);
     setSelectedIncidentId(null);
+    setDetailIncident(null);
   };
 
   const toggleSeverity = (severity: Severity) => {
@@ -588,6 +595,15 @@ function App() {
       if (current.includes(severity)) return current;
       return severityOrder.filter((item) => item === severity || current.includes(item));
     });
+  };
+
+  const toggleAllSeverities = () => {
+    setEnabledSeverities(severityOrder);
+  };
+
+  const openIncidentDetail = (incident: Incident) => {
+    focusIncident(incident, false);
+    setDetailIncident(incident);
   };
 
   return (
@@ -625,6 +641,7 @@ function App() {
                   onClick={() => {
                     setActiveSection(item.id);
                     setSelectedIncidentId(null);
+                    setDetailIncident(null);
                   }}
                   type="button"
                 >
@@ -783,31 +800,6 @@ function App() {
               </div>
             )}
 
-            {activeSection === "settings" && (
-              <div className="absolute right-4 top-4 z-10 w-[min(92vw,360px)] rounded-md border border-slate-800 bg-[#0d1117]/90 p-4 backdrop-blur">
-                <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-cyan-300">
-                  <SlidersHorizontal className="size-4" />
-                  Severity Visibility
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {severityOrder.map((severity) => (
-                    <button
-                      className={cn(
-                        "rounded-md border px-3 py-2 text-left text-xs font-bold transition",
-                        enabledSeverities.includes(severity) ? "text-white" : "border-slate-800 bg-slate-950/70 text-slate-500",
-                      )}
-                      key={severity}
-                      onClick={() => toggleSeverity(severity)}
-                      style={enabledSeverities.includes(severity) ? { borderColor: severityColors[severity], backgroundColor: `${severityColors[severity]}22` } : undefined}
-                      type="button"
-                    >
-                      {severity}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-md border border-slate-800 bg-[#0d1117]/88 p-2 backdrop-blur">
               {["Globe", "Heatmap", "Connections"].map((mode) => (
                 <Button active={viewMode === mode} key={mode} onClick={() => setViewMode(mode)} variant="toggle">
@@ -834,115 +826,237 @@ function App() {
           </div>
         </section>
 
-        <aside className="z-20 border-t border-slate-800 bg-[#0d1117]/96 lg:fixed lg:inset-y-0 lg:right-0 lg:w-[420px] lg:border-l lg:border-t-0">
-          <div className="border-b border-slate-800 p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className={cn("size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "animate-pulse bg-cyan-400 text-cyan-400" : "animate-pulse bg-red-500 text-red-500")} />
-                <div className="min-w-0">
-                  <h1 className="truncate text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
-                    <span>{lastUpdatedAt ? `Last updated ${formatTime(lastUpdatedAt)}` : "Awaiting first sync"}</span>
-                    {refreshMessage && <span className="text-cyan-300">{refreshMessage}</span>}
+        <aside className="z-20 overflow-hidden border-t border-slate-800 bg-[#0d1117]/96 lg:fixed lg:inset-y-0 lg:right-0 lg:w-[420px] lg:border-l lg:border-t-0">
+          <AnimatePresence mode="wait">
+            {detailIncident ? (
+              <motion.div
+                animate={{ opacity: 1, x: 0 }}
+                className="flex h-full flex-col"
+                exit={{ opacity: 0, x: 80 }}
+                initial={{ opacity: 0, x: 420 }}
+                key="detail"
+                transition={{ duration: 0.28, ease: "easeOut" }}
+              >
+                <div className="border-b border-slate-800 p-5">
+                  <Button className="h-9" onClick={() => setDetailIncident(null)} variant="ghost">
+                    <ArrowDown className="size-4 rotate-90" />
+                    Back to Feed
+                  </Button>
+                </div>
+                <div className="h-auto max-h-[70vh] overflow-y-auto p-5 lg:h-[calc(100vh-73px)] lg:max-h-none">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge>{detailIncident.source}</Badge>
+                    <Badge
+                      className="text-white"
+                      style={{ backgroundColor: severityColors[detailIncident.severity], borderColor: severityColors[detailIncident.severity] }}
+                    >
+                      {detailIncident.severity}
+                    </Badge>
+                  </div>
+                  <h1 className="mt-5 text-xl font-black leading-7 text-white">{detailIncident.title}</h1>
+                  <div className="mt-5 grid gap-3 rounded-md border border-slate-800 bg-[#111318] p-4 text-xs text-slate-400">
+                    <div className="flex items-start gap-3">
+                      <CircleDot className="mt-0.5 size-4 shrink-0 text-cyan-300" />
+                      <div>
+                        <p className="font-semibold uppercase tracking-[0.12em] text-slate-500">Country and Location</p>
+                        <p className="mt-1 text-slate-100">{detailIncident.country?.name ?? "Unmapped"}</p>
+                        <p className="mt-1 font-mono text-slate-500">
+                          {detailIncident.country ? `${detailIncident.country.lat.toFixed(2)}, ${detailIncident.country.lng.toFixed(2)}` : "No globe coordinates detected"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <Activity className="mt-0.5 size-4 shrink-0 text-blue-400" />
+                      <div>
+                        <p className="font-semibold uppercase tracking-[0.12em] text-slate-500">Published</p>
+                        <p className="mt-1 text-slate-100">{formatPublishedTime(detailIncident.publishedAt)}</p>
+                        <p className="mt-1 font-mono text-slate-500">{formatTime(detailIncident.publishedAt)}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <DatabaseZap className="mt-0.5 size-4 shrink-0 text-cyan-300" />
+                      <div>
+                        <p className="font-semibold uppercase tracking-[0.12em] text-slate-500">Category and Identifier</p>
+                        <p className="mt-1 text-slate-100">{detailIncident.category}</p>
+                        <p className="mt-1 font-mono text-slate-500">{detailIncident.ipId}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <section className="mt-5 rounded-md border border-slate-800 bg-[#111318] p-4">
+                    <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-300">Full Summary</h2>
+                    <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-300">{detailIncident.description}</p>
+                  </section>
+                  <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+                    <Button
+                      className="w-full"
+                      disabled={!detailIncident.link || detailIncident.link === "#"}
+                      onClick={() => window.open(detailIncident.link, "_blank", "noopener,noreferrer")}
+                    >
+                      <ExternalLink className="size-4" />
+                      Read Full Article
+                    </Button>
+                    <Button className="w-full" onClick={() => setDetailIncident(null)} variant="ghost">
+                      Back to Feed
+                    </Button>
                   </div>
                 </div>
-              </div>
-              <Button className="h-9 shrink-0" onClick={resetFilters} title="Reset all feed filters" variant="ghost">
-                <Filter className="size-4" />
-                Reset
-              </Button>
-            </div>
-            <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-              {(["All", ...RSS_SOURCES.map((source) => source.name)] as const).map((source) => (
-                <button
-                  className={cn(
-                    "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                    activeSource === source
-                      ? "border-cyan-400/60 bg-cyan-400/12 text-cyan-200"
-                      : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
-                  )}
-                  key={source}
-                  onClick={() => {
-                    setActiveSource(source);
-                    setSelectedIncidentId(null);
-                  }}
-                  type="button"
-                >
-                  {source}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="h-auto max-h-[70vh] overflow-y-auto p-4 lg:h-[calc(100vh-132px)] lg:max-h-none" ref={feedRef}>
-            {loading && (
-              <div className="grid gap-3">
-                {[0, 1, 2, 3].map((item) => (
-                  <div className="h-36 animate-pulse rounded-md border border-slate-800 bg-[#111318]" key={item} />
-                ))}
-              </div>
-            )}
-
-            {!loading && filteredIncidents.length === 0 && (
-              <div className="rounded-md border border-slate-800 bg-[#111318] p-6 text-center">
-                <TriangleAlert className="mx-auto size-8 text-cyan-300" />
-                <h2 className="mt-3 text-sm font-bold text-white">No incidents match this view</h2>
-                <p className="mt-2 text-xs leading-5 text-slate-400">Try another section, source, or severity setting to widen the signal window.</p>
-                <Button className="mt-4" onClick={resetFilters}>
-                  Reset filters
-                </Button>
-              </div>
-            )}
-
-            {!loading &&
-              filteredIncidents.map((incident, index) => {
-                const fresh = Date.now() - incident.publishedAt.getTime() < 3_600_000;
-                const selected = selectedIncidentId === incident.id;
-                return (
-                  <motion.article
-                    animate={{ opacity: 1, y: 0 }}
-                    className={cn(
-                      "mb-3 cursor-pointer rounded-md border bg-[#111318] p-4 transition hover:border-cyan-400/40 hover:shadow-[0_0_28px_rgba(6,182,212,0.14)]",
-                      selected ? "border-cyan-300 shadow-[0_0_32px_rgba(6,182,212,0.24)]" : "border-slate-800",
-                    )}
-                    initial={{ opacity: 0, y: 12 }}
-                    key={incident.id}
-                    onClick={() => focusIncident(incident, false)}
-                    ref={(node) => {
-                      cardRefs.current[incident.id] = node;
-                    }}
-                    style={{ borderLeft: `4px solid ${severityColors[incident.severity]}` }}
-                    transition={{ delay: Math.min(index * 0.025, 0.35) }}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <Badge>{incident.source}</Badge>
-                      <div className="flex shrink-0 gap-1.5">
-                        {fresh && <Badge className="border-cyan-300/40 bg-cyan-400/10 text-cyan-200">New</Badge>}
-                        <Badge className="text-white" style={{ backgroundColor: severityColors[incident.severity], borderColor: severityColors[incident.severity] }}>
-                          {incident.severity}
-                        </Badge>
-                      </div>
-                    </div>
-                    <h2 className="mt-3 line-clamp-2 text-sm font-bold leading-5 text-slate-100">{incident.title}</h2>
-                    <p className="mt-2 line-clamp-1 text-xs leading-5 text-slate-400">{incident.description}</p>
-                    <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 text-xs text-slate-500">
+              </motion.div>
+            ) : (
+              <motion.div
+                animate={{ opacity: 1, x: 0 }}
+                className="flex h-full flex-col"
+                exit={{ opacity: 0, x: -40 }}
+                initial={{ opacity: 0, x: -24 }}
+                key="feed"
+                transition={{ duration: 0.2, ease: "easeOut" }}
+              >
+                <div className="border-b border-slate-800 p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className={cn("size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "animate-pulse bg-cyan-400 text-cyan-400" : "animate-pulse bg-red-500 text-red-500")} />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 truncate">
-                          <CircleDot className="size-3 shrink-0 text-cyan-300" />
-                          <span className="truncate">{incident.country?.name ?? "Unmapped"}</span>
-                        </div>
-                        <div className="mt-1 flex items-center gap-2 truncate font-mono">
-                          <DatabaseZap className="size-3 shrink-0 text-blue-400" />
-                          <span>{incident.ipId}</span>
-                          <span className="font-sans text-slate-600">/</span>
-                          <span className="truncate font-sans">{incident.category}</span>
+                        <h1 className="truncate text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
+                          <span>{lastUpdatedAt ? `Last updated ${formatTime(lastUpdatedAt)}` : "Awaiting first sync"}</span>
+                          {refreshMessage && <span className="text-cyan-300">{refreshMessage}</span>}
                         </div>
                       </div>
-                      <time className="font-mono text-[11px] text-slate-400">{formatTime(incident.publishedAt)}</time>
                     </div>
-                  </motion.article>
-                );
-              })}
-          </div>
+                    <Button className="h-9 shrink-0" onClick={resetFilters} title="Reset all feed filters" variant="ghost">
+                      <Filter className="size-4" />
+                      Reset
+                    </Button>
+                  </div>
+                  <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+                    {(["All", ...RSS_SOURCES.map((source) => source.name)] as const).map((source) => (
+                      <button
+                        className={cn(
+                          "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                          activeSource === source
+                            ? "border-cyan-400/60 bg-cyan-400/12 text-cyan-200"
+                            : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
+                        )}
+                        key={source}
+                        onClick={() => {
+                          setActiveSource(source);
+                          setSelectedIncidentId(null);
+                          setDetailIncident(null);
+                        }}
+                        type="button"
+                      >
+                        {source}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                    <button
+                      className={cn(
+                        "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                        enabledSeverities.length === severityOrder.length
+                          ? "border-cyan-400/60 bg-cyan-400/12 text-cyan-200"
+                          : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
+                      )}
+                      onClick={() => {
+                        toggleAllSeverities();
+                        setDetailIncident(null);
+                      }}
+                      type="button"
+                    >
+                      All
+                    </button>
+                    {severityOrder.map((severity) => (
+                      <button
+                        className={cn(
+                          "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                          enabledSeverities.includes(severity)
+                            ? "border-cyan-400/60 bg-cyan-400/12 text-cyan-200"
+                            : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
+                        )}
+                        key={severity}
+                        onClick={() => {
+                          toggleSeverity(severity);
+                          setDetailIncident(null);
+                        }}
+                        type="button"
+                      >
+                        {severity.charAt(0) + severity.slice(1).toLowerCase()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="h-auto max-h-[70vh] overflow-y-auto p-4 lg:h-[calc(100vh-190px)] lg:max-h-none" ref={feedRef}>
+                  {loading && (
+                    <div className="grid gap-3">
+                      {[0, 1, 2, 3].map((item) => (
+                        <div className="h-36 animate-pulse rounded-md border border-slate-800 bg-[#111318]" key={item} />
+                      ))}
+                    </div>
+                  )}
+
+                  {!loading && filteredIncidents.length === 0 && (
+                    <div className="rounded-md border border-slate-800 bg-[#111318] p-6 text-center">
+                      <TriangleAlert className="mx-auto size-8 text-cyan-300" />
+                      <h2 className="mt-3 text-sm font-bold text-white">No incidents match this view</h2>
+                      <p className="mt-2 text-xs leading-5 text-slate-400">Try another section, source, or severity setting to widen the signal window.</p>
+                      <Button className="mt-4" onClick={resetFilters}>
+                        Reset filters
+                      </Button>
+                    </div>
+                  )}
+
+                  {!loading &&
+                    filteredIncidents.map((incident, index) => {
+                      const fresh = Date.now() - incident.publishedAt.getTime() < 3_600_000;
+                      const selected = selectedIncidentId === incident.id;
+                      return (
+                        <motion.article
+                          animate={{ opacity: 1, y: 0 }}
+                          className={cn(
+                            "mb-3 cursor-pointer rounded-md border bg-[#111318] p-4 transition hover:border-cyan-400/40 hover:shadow-[0_0_28px_rgba(6,182,212,0.14)]",
+                            selected ? "border-cyan-300 shadow-[0_0_32px_rgba(6,182,212,0.24)]" : "border-slate-800",
+                          )}
+                          initial={{ opacity: 0, y: 12 }}
+                          key={incident.id}
+                          onClick={() => openIncidentDetail(incident)}
+                          ref={(node) => {
+                            cardRefs.current[incident.id] = node;
+                          }}
+                          style={{ borderLeft: `4px solid ${severityColors[incident.severity]}` }}
+                          transition={{ delay: Math.min(index * 0.025, 0.35) }}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <Badge>{incident.source}</Badge>
+                            <div className="flex shrink-0 gap-1.5">
+                              {fresh && <Badge className="border-cyan-300/40 bg-cyan-400/10 text-cyan-200">New</Badge>}
+                              <Badge className="text-white" style={{ backgroundColor: severityColors[incident.severity], borderColor: severityColors[incident.severity] }}>
+                                {incident.severity}
+                              </Badge>
+                            </div>
+                          </div>
+                          <h2 className="mt-3 line-clamp-2 text-sm font-bold leading-5 text-slate-100">{incident.title}</h2>
+                          <p className="mt-2 line-clamp-1 text-xs leading-5 text-slate-400">{incident.description}</p>
+                          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 text-xs text-slate-500">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 truncate">
+                                <CircleDot className="size-3 shrink-0 text-cyan-300" />
+                                <span className="truncate">{incident.country?.name ?? "Unmapped"}</span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-2 truncate font-mono">
+                                <DatabaseZap className="size-3 shrink-0 text-blue-400" />
+                                <span>{incident.ipId}</span>
+                                <span className="font-sans text-slate-600">/</span>
+                                <span className="truncate font-sans">{incident.category}</span>
+                              </div>
+                            </div>
+                            <time className="font-mono text-[11px] text-slate-400">{formatTime(incident.publishedAt)}</time>
+                          </div>
+                        </motion.article>
+                      );
+                    })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </aside>
       </div>
     </main>
