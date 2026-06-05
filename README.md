@@ -51,10 +51,21 @@ npm run preview
 
 ## Screenshots
 
-Add screenshots here after deployment or local capture:
+### Dashboard Overview
 
-- `docs/screenshots/dashboard-desktop.png`
-- `docs/screenshots/dashboard-mobile.png`
+![Dashboard Overview screenshot placeholder](docs/screenshots/dashboard-overview.png)
+
+### Globe Interactions
+
+![Globe Interactions screenshot placeholder](docs/screenshots/globe-interactions.png)
+
+### Live Incident Feed
+
+![Live Incident Feed screenshot placeholder](docs/screenshots/live-incident-feed.png)
+
+### Mobile View
+
+![Mobile View screenshot placeholder](docs/screenshots/mobile-view.png)
 
 ## Notes
 

@@ -28,11 +28,12 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import Globe from "react-globe.gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
+
+const Globe = lazy(() => import("react-globe.gl"));
 
 type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 type SourceName = "The Hacker News" | "Bleeping Computer" | "Krebs on Security" | "CISA Alerts";
@@ -73,6 +74,9 @@ type RssItem = {
   content?: string;
   link?: string;
   pubDate?: string;
+  category?: string | string[];
+  categories?: string[];
+  tags?: string | string[];
 };
 
 type RssResponse = {
@@ -97,6 +101,11 @@ type SourceStatus = {
   state: "loading" | "online" | "error";
   count: number;
   message?: string;
+};
+
+type FeedBatch = {
+  incidents: Incident[];
+  statuses: SourceStatus[];
 };
 
 const RSS_SOURCES: { name: SourceName; url: string }[] = [
@@ -167,6 +176,7 @@ const navItems: { id: NavId; label: string; icon: typeof Home; description: stri
 ];
 
 const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+const countedNavIds: NavId[] = ["incidents", "intel", "actors", "malware", "vulnerabilities", "reports"];
 
 const stripHtml = (value: string) =>
   value
@@ -219,6 +229,27 @@ function getCategory(text: string) {
   return "Threat Intel";
 }
 
+function toTitleCase(value: string) {
+  return value
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function getRssCategory(item: RssItem) {
+  const rawValues = [item.category, item.categories, item.tags].flatMap((value) => {
+    if (!value) return [];
+    return Array.isArray(value) ? value : value.split(",");
+  });
+  const ignored = new Set(["article", "blog", "cybersecurity", "general", "news", "security", "uncategorized"]);
+  const meaningful = rawValues
+    .map((value) => stripHtml(String(value)).trim())
+    .find((value) => value.length > 2 && value.length < 48 && !ignored.has(value.toLowerCase()));
+
+  return meaningful ? toTitleCase(meaningful) : null;
+}
+
 function makeIpId(seed: string) {
   let hash = 0;
   for (const character of seed) hash = (hash << 5) - hash + character.charCodeAt(0);
@@ -242,7 +273,7 @@ function normalizeItem(item: RssItem, source: SourceName): Incident | null {
     severity: getSeverity(text),
     country: detectCountry(text),
     ipId: makeIpId(`${source}-${title}`),
-    category: getCategory(text),
+    category: getRssCategory(item) ?? getCategory(text),
   };
 }
 
@@ -370,10 +401,47 @@ function markerTooltip(incident: Incident) {
   `;
 }
 
+async function fetchIncidentBatch(): Promise<FeedBatch> {
+  const feeds = await Promise.all(
+    RSS_SOURCES.map(async (source) => {
+      const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}`;
+      try {
+        const response = await fetch(endpoint);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = (await response.json()) as RssResponse;
+        const items = (data.items ?? []).map((item) => normalizeItem(item, source.name)).filter(Boolean) as Incident[];
+        return {
+          status: { source: source.name, state: "online", count: items.length } satisfies SourceStatus,
+          items,
+        };
+      } catch (error) {
+        return {
+          status: {
+            source: source.name,
+            state: "error",
+            count: 0,
+            message: error instanceof Error ? error.message : "Feed unavailable",
+          } satisfies SourceStatus,
+          items: [],
+        };
+      }
+    }),
+  );
+
+  return {
+    statuses: feeds.map((feed) => feed.status),
+    incidents: Array.from(
+      new Map(feeds.flatMap((feed) => feed.items).map((incident) => [incident.title.toLowerCase(), incident])).values(),
+    ).sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime()),
+  };
+}
+
 function App() {
   const globeRef = useRef<any>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const incidentsRef = useRef<Incident[]>([]);
+  const refreshMessageTimeoutRef = useRef<number | null>(null);
   const viewport = useViewport();
   const [statDeltas] = useState(buildStatDeltas);
   const [incidents, setIncidents] = useState<Incident[]>([]);
@@ -383,10 +451,16 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [usingFallback, setUsingFallback] = useState(false);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [refreshMessage, setRefreshMessage] = useState("");
   const [enabledSeverities, setEnabledSeverities] = useState<Severity[]>(severityOrder);
   const [sourceStatus, setSourceStatus] = useState<SourceStatus[]>(
     RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })),
   );
+
+  useEffect(() => {
+    incidentsRef.current = incidents;
+  }, [incidents]);
 
   useEffect(() => {
     async function loadFeeds() {
@@ -394,40 +468,11 @@ function App() {
       setUsingFallback(false);
       setSourceStatus(RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })));
 
-      const feeds = await Promise.all(
-        RSS_SOURCES.map(async (source) => {
-          const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}`;
-          try {
-            const response = await fetch(endpoint);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const data = (await response.json()) as RssResponse;
-            const items = (data.items ?? []).map((item) => normalizeItem(item, source.name)).filter(Boolean) as Incident[];
-            return {
-              status: { source: source.name, state: "online", count: items.length } satisfies SourceStatus,
-              items,
-            };
-          } catch (error) {
-            return {
-              status: {
-                source: source.name,
-                state: "error",
-                count: 0,
-                message: error instanceof Error ? error.message : "Feed unavailable",
-              } satisfies SourceStatus,
-              items: [],
-            };
-          }
-        }),
-      );
-
-      const statuses = feeds.map((feed) => feed.status);
-      const deduped = Array.from(
-        new Map(feeds.flatMap((feed) => feed.items).map((incident) => [incident.title.toLowerCase(), incident])).values(),
-      ).sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
-
-      setSourceStatus(statuses);
-      setUsingFallback(deduped.length === 0);
-      setIncidents(deduped.length ? deduped : fallbackIncidents);
+      const batch = await fetchIncidentBatch();
+      setSourceStatus(batch.statuses);
+      setUsingFallback(batch.incidents.length === 0);
+      setIncidents(batch.incidents.length ? batch.incidents : fallbackIncidents);
+      setLastUpdatedAt(new Date());
       setLoading(false);
     }
 
@@ -435,6 +480,31 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const intervalId = window.setInterval(async () => {
+      const batch = await fetchIncidentBatch();
+      setSourceStatus(batch.statuses);
+      setLastUpdatedAt(new Date());
+
+      if (batch.incidents.length === 0) return;
+
+      setUsingFallback(false);
+      const currentTitles = new Set(incidentsRef.current.map((incident) => incident.title.toLowerCase()));
+      const hasNewIncidents = batch.incidents.some((incident) => !currentTitles.has(incident.title.toLowerCase()));
+      if (hasNewIncidents) {
+        setRefreshMessage("Updated just now");
+        if (refreshMessageTimeoutRef.current) window.clearTimeout(refreshMessageTimeoutRef.current);
+        refreshMessageTimeoutRef.current = window.setTimeout(() => setRefreshMessage(""), 4500);
+        setIncidents(batch.incidents);
+      }
+    }, 300_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+      if (refreshMessageTimeoutRef.current) window.clearTimeout(refreshMessageTimeoutRef.current);
+    };
+  }, []);
+
+  const configureGlobe = () => {
     const controls = globeRef.current?.controls();
     if (controls) {
       controls.autoRotate = true;
@@ -443,6 +513,10 @@ function App() {
       controls.dampingFactor = 0.08;
     }
     globeRef.current?.pointOfView({ lat: 24, lng: 18, altitude: 2.15 }, 900);
+  };
+
+  useEffect(() => {
+    configureGlobe();
   }, []);
 
   const activeNav = navItems.find((item) => item.id === activeSection) ?? navItems[0];
@@ -450,6 +524,12 @@ function App() {
     () => incidents.filter((incident) => activeSource === "All" || incident.source === activeSource),
     [activeSource, incidents],
   );
+  const navCounts = useMemo(() => {
+    const countBase = sourceFiltered.filter((incident) => enabledSeverities.includes(incident.severity));
+    return Object.fromEntries(countedNavIds.map((section) => [section, countBase.filter((incident) => sectionMatches(incident, section)).length])) as Partial<
+      Record<NavId, number>
+    >;
+  }, [enabledSeverities, sourceFiltered]);
   const sectionFiltered = useMemo(
     () => sourceFiltered.filter((incident) => sectionMatches(incident, activeSection)),
     [activeSection, sourceFiltered],
@@ -547,6 +627,11 @@ function App() {
                 >
                   <Icon className="size-4 shrink-0" />
                   <span>{item.label}</span>
+                  {typeof navCounts[item.id] === "number" && (
+                    <span className="ml-auto rounded-full border border-slate-800 bg-slate-950/90 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
+                      {navCounts[item.id]}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -613,50 +698,65 @@ function App() {
               )}
             </div>
 
-            <Globe
-              ref={globeRef}
-              width={globeWidth}
-              height={globeHeight}
-              backgroundColor="rgba(0,0,0,0)"
-              globeImageUrl="//unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
-              bumpImageUrl="//unpkg.com/three-globe/example/img/earth-topology.png"
-              atmosphereColor="#06b6d4"
-              atmosphereAltitude={0.18}
-              pointsData={markerIncidents}
-              pointLat={(incident) => (incident as Incident).country!.lat}
-              pointLng={(incident) => (incident as Incident).country!.lng}
-              pointAltitude={0.06}
-              pointRadius={(incident) => {
-                const item = incident as Incident;
-                if (item.id === selectedIncidentId) return 0.44;
-                return viewMode === "Heatmap" ? (item.severity === "CRITICAL" ? 0.48 : 0.36) : 0.22;
-              }}
-              pointColor={(incident) => {
-                const item = incident as Incident;
-                if (item.id === selectedIncidentId) return "#f8fafc";
-                const age = Date.now() - item.publishedAt.getTime();
-                return age < 3_600_000 ? "#06b6d4" : "#3b82f6";
-              }}
-              pointLabel={(incident) => markerTooltip(incident as Incident)}
-              pointsMerge={false}
-              arcsData={viewMode === "Heatmap" ? [] : viewMode === "Connections" ? arcs : arcs.slice(0, 6)}
-              arcColor="color"
-              arcDashLength={0.42}
-              arcDashGap={0.22}
-              arcDashAnimateTime={2200}
-              arcStroke={0.55}
-              ringsData={viewMode === "Heatmap" || selectedIncidentId ? markerIncidents.filter((incident) => viewMode === "Heatmap" || incident.id === selectedIncidentId) : []}
-              ringLat={(incident) => (incident as Incident).country!.lat}
-              ringLng={(incident) => (incident as Incident).country!.lng}
-              ringColor={(incident: object) => {
-                const item = incident as Incident;
-                return () => (item.id === selectedIncidentId ? "rgba(248,250,252,.72)" : `${severityColors[item.severity]}66`);
-              }}
-              ringMaxRadius={3.6}
-              ringPropagationSpeed={1.7}
-              ringRepeatPeriod={900}
-              onPointClick={handleMarkerClick}
-            />
+            <Suspense
+              fallback={
+                <div
+                  className="grid place-items-center bg-[#0a0a0f] text-center"
+                  style={{ width: globeWidth, height: globeHeight }}
+                >
+                  <div className="rounded-md border border-slate-800 bg-[#111318]/80 px-5 py-4 shadow-[0_0_32px_rgba(6,182,212,0.12)]">
+                    <div className="mx-auto size-8 animate-pulse rounded-full border border-cyan-400/40 bg-cyan-400/10 shadow-[0_0_24px_rgba(6,182,212,0.25)]" />
+                    <p className="mt-3 text-xs uppercase tracking-[0.18em] text-cyan-300">Loading globe</p>
+                  </div>
+                </div>
+              }
+            >
+              <Globe
+                ref={globeRef}
+                width={globeWidth}
+                height={globeHeight}
+                backgroundColor="rgba(0,0,0,0)"
+                globeImageUrl="//unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
+                bumpImageUrl="//unpkg.com/three-globe/example/img/earth-topology.png"
+                atmosphereColor="#06b6d4"
+                atmosphereAltitude={0.18}
+                pointsData={markerIncidents}
+                pointLat={(incident) => (incident as Incident).country!.lat}
+                pointLng={(incident) => (incident as Incident).country!.lng}
+                pointAltitude={0.06}
+                pointRadius={(incident) => {
+                  const item = incident as Incident;
+                  if (item.id === selectedIncidentId) return 0.44;
+                  return viewMode === "Heatmap" ? (item.severity === "CRITICAL" ? 0.48 : 0.36) : 0.22;
+                }}
+                pointColor={(incident) => {
+                  const item = incident as Incident;
+                  if (item.id === selectedIncidentId) return "#f8fafc";
+                  const age = Date.now() - item.publishedAt.getTime();
+                  return age < 3_600_000 ? "#06b6d4" : "#3b82f6";
+                }}
+                pointLabel={(incident) => markerTooltip(incident as Incident)}
+                pointsMerge={false}
+                arcsData={viewMode === "Heatmap" ? [] : viewMode === "Connections" ? arcs : arcs.slice(0, 6)}
+                arcColor="color"
+                arcDashLength={0.42}
+                arcDashGap={0.22}
+                arcDashAnimateTime={2200}
+                arcStroke={0.55}
+                ringsData={viewMode === "Heatmap" || selectedIncidentId ? markerIncidents.filter((incident) => viewMode === "Heatmap" || incident.id === selectedIncidentId) : []}
+                ringLat={(incident) => (incident as Incident).country!.lat}
+                ringLng={(incident) => (incident as Incident).country!.lng}
+                ringColor={(incident: object) => {
+                  const item = incident as Incident;
+                  return () => (item.id === selectedIncidentId ? "rgba(248,250,252,.72)" : `${severityColors[item.severity]}66`);
+                }}
+                ringMaxRadius={3.6}
+                ringPropagationSpeed={1.7}
+                ringRepeatPeriod={900}
+                onGlobeReady={configureGlobe}
+                onPointClick={handleMarkerClick}
+              />
+            </Suspense>
 
             {activeSection === "integrations" && (
               <div className="absolute right-4 top-4 z-10 grid w-[min(92vw,360px)] gap-2 rounded-md border border-slate-800 bg-[#0d1117]/90 p-3 backdrop-blur">
@@ -736,7 +836,13 @@ function App() {
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <span className={cn("size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "animate-pulse bg-cyan-400 text-cyan-400" : "animate-pulse bg-red-500 text-red-500")} />
-                <h1 className="truncate text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
+                <div className="min-w-0">
+                  <h1 className="truncate text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
+                    <span>{lastUpdatedAt ? `Last updated ${formatTime(lastUpdatedAt)}` : "Awaiting first sync"}</span>
+                    {refreshMessage && <span className="text-cyan-300">{refreshMessage}</span>}
+                  </div>
+                </div>
               </div>
               <Button className="h-9 shrink-0" onClick={resetFilters} title="Reset all feed filters" variant="ghost">
                 <Filter className="size-4" />
