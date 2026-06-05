@@ -155,6 +155,8 @@ const severityColors: Record<Severity, string> = {
   LOW: "#6b7280",
 };
 
+const statAccents = ["#06b6d4", "#dc2626", "#22c55e", "#3b82f6"];
+
 const navItems: { id: NavId; label: string; icon: typeof Home; description: string }[] = [
   { id: "dashboard", label: "Dashboard", icon: Home, description: "All live incidents" },
   { id: "incidents", label: "Incidents", icon: Siren, description: "High-impact alerts" },
@@ -588,20 +590,21 @@ function App() {
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-[#0a0a0f] text-slate-100">
+      <div className="breach-bg-texture pointer-events-none fixed inset-0 opacity-70" />
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_45%_40%,rgba(6,182,212,0.15),transparent_32%),linear-gradient(135deg,rgba(59,130,246,0.08),transparent_28%)]" />
       <div className="relative flex min-h-screen flex-col lg:flex-row">
         <aside className="z-30 border-b border-slate-800/80 bg-[#0d1117]/95 px-4 py-3 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
           <div className="flex items-center gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 p-1 shadow-[0_0_24px_rgba(6,182,212,0.25)]">
+            <div className="grid size-10 shrink-0 -rotate-[1.5deg] place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 p-1 shadow-[0_0_18px_rgba(6,182,212,0.18),0_0_42px_rgba(6,182,212,0.11)]">
               <img
                 alt="BreachFeed logo"
-                className="size-full rounded-sm object-contain"
+                className="size-full rounded-sm object-contain drop-shadow-[0_0_10px_rgba(6,182,212,0.72)]"
                 src="/BreachLogo.png"
               />
             </div>
             <div className="min-w-0">
               <p className="truncate text-lg font-black tracking-wide text-white">BreachFeed</p>
-              <p className="text-[10px] uppercase tracking-[0.18em] text-cyan-300/80">Threat Grid</p>
+              <p className="text-[10px] uppercase tracking-[0.18em] text-cyan-300/80">Global Threat Intelligence</p>
             </div>
           </div>
 
@@ -614,8 +617,8 @@ function App() {
                   className={cn(
                     "flex h-11 shrink-0 items-center gap-3 rounded-md border px-3 text-left text-sm font-medium transition lg:w-full",
                     active
-                      ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-200 shadow-[inset_3px_0_0_#06b6d4]"
-                      : "border-transparent text-slate-400 hover:border-slate-800 hover:bg-slate-900 hover:text-slate-100",
+                      ? "border-cyan-400/30 bg-cyan-400/10 font-bold text-cyan-200 shadow-[inset_3px_0_0_#06b6d4]"
+                      : "border-transparent font-normal text-slate-400 shadow-[inset_0_0_0_#06b6d4] hover:border-slate-800 hover:bg-slate-900/80 hover:text-slate-100 hover:shadow-[inset_3px_0_0_rgba(6,182,212,0.55)]",
                   )}
                   key={item.id}
                   onClick={() => {
@@ -650,13 +653,17 @@ function App() {
 
         <section className="flex min-h-screen flex-1 flex-col lg:ml-64 lg:mr-[420px]">
           <div className="grid gap-3 border-b border-slate-800/80 bg-[#0a0a0f]/86 p-4 backdrop-blur sm:grid-cols-2 xl:grid-cols-4">
-            {stats.map((stat) => {
+            {stats.map((stat, index) => {
               const Icon = stat.icon;
               return (
-                <div className="rounded-md border border-slate-800 bg-[#111318]/90 p-4" key={stat.label}>
-                  <div className="flex items-center justify-between gap-3 text-slate-400">
+                <div
+                  className="rounded-md border border-slate-800 bg-[linear-gradient(180deg,rgba(23,27,34,0.96),rgba(17,19,24,0.9))] p-4"
+                  key={stat.label}
+                  style={{ borderTopColor: statAccents[index], borderTopWidth: 2 }}
+                >
+                  <div className={cn("flex gap-3 text-slate-400", index % 2 === 0 ? "items-center justify-between" : "items-start justify-between")}>
                     <span className="text-xs uppercase tracking-[0.14em]">{stat.label}</span>
-                    <Icon className="size-4 shrink-0 text-cyan-300" />
+                    <Icon className={cn("shrink-0 text-cyan-300", index === 0 ? "size-5" : index === 2 ? "size-4 translate-y-1" : "size-4")} />
                   </div>
                   <div className="mt-3">
                     <span className="font-mono text-3xl font-black text-white">{stat.value}</span>
@@ -829,7 +836,7 @@ function App() {
                     </Badge>
                   </div>
                   <h1 className="mt-5 text-xl font-black leading-7 text-white">{detailIncident.title}</h1>
-                  <div className="mt-5 grid gap-3 rounded-md border border-slate-800 bg-[#111318] p-4 text-xs text-slate-400">
+                  <div className="mt-5 grid gap-3 rounded-md border border-slate-800 bg-[linear-gradient(180deg,rgba(23,27,34,0.96),rgba(17,19,24,0.92))] p-4 text-xs text-slate-400">
                     <div className="flex items-start gap-3">
                       <CircleDot className="mt-0.5 size-4 shrink-0 text-cyan-300" />
                       <div>
@@ -857,7 +864,7 @@ function App() {
                       </div>
                     </div>
                   </div>
-                  <section className="mt-5 rounded-md border border-slate-800 bg-[#111318] p-4">
+                  <section className="mt-5 rounded-md border border-slate-800 bg-[linear-gradient(180deg,rgba(23,27,34,0.96),rgba(17,19,24,0.92))] p-4">
                     <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-300">Full Summary</h2>
                     <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-300">{detailIncident.description}</p>
                   </section>
@@ -888,9 +895,9 @@ function App() {
                 <div className="border-b border-slate-800 p-5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className={cn("size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "animate-pulse bg-cyan-400 text-cyan-400" : "animate-pulse bg-red-500 text-red-500")} />
+                      <span className={cn("live-dot-organic size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "bg-cyan-400 text-cyan-400" : "bg-red-500 text-red-500")} />
                       <div className="min-w-0">
-                        <h1 className="truncate text-sm font-black uppercase tracking-[0.18em] text-white">Live Incident Feed</h1>
+                        <h1 className="terminal-cursor truncate text-sm font-black uppercase tracking-[0.24em] text-white">Live Incident Feed</h1>
                         <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
                           <span>{lastUpdatedAt ? `Last updated ${formatTime(lastUpdatedAt)}` : "Awaiting first sync"}</span>
                           {refreshMessage && <span className="text-cyan-300">{refreshMessage}</span>}
@@ -972,7 +979,7 @@ function App() {
                         <motion.article
                           animate={{ opacity: 1, y: 0 }}
                           className={cn(
-                            "mb-3 cursor-pointer rounded-md border bg-[#111318] p-4 transition hover:border-cyan-400/40 hover:shadow-[0_0_28px_rgba(6,182,212,0.14)]",
+                            "relative mb-3 cursor-pointer overflow-hidden rounded-md border bg-[linear-gradient(180deg,rgba(24,27,34,0.96),rgba(17,19,24,0.98))] p-4 transition hover:border-cyan-400/40 hover:shadow-[0_0_28px_rgba(6,182,212,0.14)]",
                             selected ? "border-cyan-300 shadow-[0_0_32px_rgba(6,182,212,0.24)]" : "border-slate-800",
                           )}
                           initial={{ opacity: 0, y: 12 }}
@@ -981,9 +988,19 @@ function App() {
                           ref={(node) => {
                             cardRefs.current[incident.id] = node;
                           }}
-                          style={{ borderLeft: `4px solid ${severityColors[incident.severity]}` }}
+                          style={{
+                            boxShadow:
+                              incident.severity === "CRITICAL" || incident.severity === "HIGH"
+                                ? `0 0 34px ${severityColors[incident.severity]}12`
+                                : undefined,
+                          }}
                           transition={{ delay: Math.min(index * 0.025, 0.35) }}
                         >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 left-0 w-1"
+                            style={{ background: `linear-gradient(180deg, ${severityColors[incident.severity]}, transparent)` }}
+                          />
                           <div className="flex items-start justify-between gap-3">
                             <Badge>{incident.source}</Badge>
                             <div className="flex shrink-0 gap-1.5">
@@ -993,22 +1010,22 @@ function App() {
                               </Badge>
                             </div>
                           </div>
-                          <h2 className="mt-3 line-clamp-2 text-sm font-bold leading-5 text-slate-100">{incident.title}</h2>
+                          <h2 className="mt-3 line-clamp-2 text-[15px] font-bold leading-5 text-slate-100">{incident.title}</h2>
                           <p className="mt-2 line-clamp-1 text-xs leading-5 text-slate-400">{incident.description}</p>
-                          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 text-xs text-slate-500">
+                          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 text-xs text-slate-600">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 truncate">
                                 <CircleDot className="size-3 shrink-0 text-cyan-300" />
                                 <span className="truncate">{incident.country?.name ?? "Unmapped"}</span>
                               </div>
-                              <div className="mt-1 flex items-center gap-2 truncate font-mono">
+                              <div className="mt-1 flex items-center gap-2 truncate font-mono text-slate-600">
                                 <DatabaseZap className="size-3 shrink-0 text-blue-400" />
                                 <span>{incident.ipId}</span>
                                 <span className="font-sans text-slate-600">/</span>
                                 <span className="truncate font-sans">{incident.category}</span>
                               </div>
                             </div>
-                            <time className="font-mono text-[11px] text-slate-400">{formatTime(incident.publishedAt)}</time>
+                            <time className="font-mono text-[11px] text-slate-600">{formatTime(incident.publishedAt)}</time>
                           </div>
                         </motion.article>
                       );

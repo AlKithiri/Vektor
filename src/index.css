@@ -13,6 +13,14 @@ body {
   min-width: 320px;
   min-height: 100vh;
   background: #0a0a0f;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(6, 182, 212, 0.045) 1px, transparent 0),
+    linear-gradient(rgba(148, 163, 184, 0.026) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.02) 1px, transparent 1px);
+  background-size:
+    22px 22px,
+    64px 64px,
+    64px 64px;
   color: #f8fafc;
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -60,6 +68,69 @@ canvas {
 
 .line-clamp-2 {
   -webkit-line-clamp: 2;
+}
+
+.breach-bg-texture {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(6, 182, 212, 0.05) 1px, transparent 0),
+    linear-gradient(rgba(148, 163, 184, 0.026) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.02) 1px, transparent 1px);
+  background-size:
+    22px 22px,
+    64px 64px,
+    64px 64px;
+}
+
+.live-dot-organic {
+  animation: live-dot-organic 2.7s infinite;
+}
+
+.terminal-cursor::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 7px;
+  background: #06b6d4;
+  transform: translateY(2px);
+  animation: terminal-cursor 1.18s steps(1, end) infinite;
+  opacity: 0.8;
+}
+
+@keyframes terminal-cursor {
+  0%,
+  48% {
+    opacity: 0.85;
+  }
+  49%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes live-dot-organic {
+  0%,
+  61%,
+  100% {
+    opacity: 0.44;
+    transform: scale(0.86);
+  }
+  8% {
+    opacity: 1;
+    transform: scale(1.28);
+  }
+  16% {
+    opacity: 0.58;
+    transform: scale(0.92);
+  }
+  31% {
+    opacity: 0.96;
+    transform: scale(1.12);
+  }
+  43% {
+    opacity: 0.36;
+    transform: scale(0.82);
+  }
 }
 
 @media (max-width: 1023px) {
