@@ -167,6 +167,7 @@ const navItems: { id: NavId; label: string; icon: typeof Home; description: stri
 ];
 
 const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+const severityFilters: (Severity | "All")[] = ["All", ...severityOrder];
 const countedNavIds: NavId[] = ["incidents", "intel", "actors", "malware", "vulnerabilities", "reports"];
 
 const stripHtml = (value: string) =>
@@ -442,7 +443,7 @@ function App() {
   const [detailIncident, setDetailIncident] = useState<Incident | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [refreshMessage, setRefreshMessage] = useState("");
-  const [enabledSeverities, setEnabledSeverities] = useState<Severity[]>(severityOrder);
+  const [activeSeverity, setActiveSeverity] = useState<Severity | "All">("All");
   const [sourceStatus, setSourceStatus] = useState<SourceStatus[]>(
     RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })),
   );
@@ -514,27 +515,29 @@ function App() {
     [activeSource, incidents],
   );
   const navCounts = useMemo(() => {
-    const countBase = sourceFiltered.filter((incident) => enabledSeverities.includes(incident.severity));
+    const countBase = sourceFiltered.filter((incident) => activeSeverity === "All" || incident.severity === activeSeverity);
     return Object.fromEntries(countedNavIds.map((section) => [section, countBase.filter((incident) => sectionMatches(incident, section)).length])) as Partial<
       Record<NavId, number>
     >;
-  }, [enabledSeverities, sourceFiltered]);
+  }, [activeSeverity, sourceFiltered]);
   const sectionFiltered = useMemo(
     () => sourceFiltered.filter((incident) => sectionMatches(incident, activeSection)),
     [activeSection, sourceFiltered],
   );
   const filteredIncidents = useMemo(
-    () => sectionFiltered.filter((incident) => enabledSeverities.includes(incident.severity)),
-    [enabledSeverities, sectionFiltered],
+    () => sectionFiltered.filter((incident) => activeSeverity === "All" || incident.severity === activeSeverity),
+    [activeSeverity, sectionFiltered],
   );
   const markerIncidents = useMemo(() => filteredIncidents.filter((incident) => incident.country), [filteredIncidents]);
   const arcs = useMemo(() => buildArcs(markerIncidents), [markerIncidents]);
   const affectedRegions = new Set(markerIncidents.map((incident) => incident.country?.name)).size;
-  const todayCount = incidents.filter((incident) => new Date().toDateString() === incident.publishedAt.toDateString()).length;
+  const todayCount = usingFallback
+    ? 0
+    : incidents.filter((incident) => new Date().toDateString() === incident.publishedAt.toDateString()).length;
   const failedSources = sourceStatus.filter((source) => source.state === "error");
 
   const stats = [
-    { label: "Incidents Today", value: Math.max(todayCount, loading ? 0 : 1), icon: ShieldAlert },
+    { label: "Incidents Today", value: loading ? "--" : todayCount, icon: ShieldAlert },
     { label: "Active Threats", value: loading ? "--" : filteredIncidents.length, icon: Crosshair },
     { label: "Blocked Events", value: "14.8K", icon: LockKeyhole },
     { label: "Affected Regions", value: loading ? "--" : affectedRegions, icon: Globe2 },
@@ -561,7 +564,7 @@ function App() {
     if (!filteredIncidents.some((item) => item.id === selected.id)) {
       setActiveSection("dashboard");
       setActiveSource("All");
-      setEnabledSeverities(severityOrder);
+      setActiveSeverity("All");
     }
     focusIncident(selected);
   };
@@ -569,21 +572,13 @@ function App() {
   const resetFilters = () => {
     setActiveSection("dashboard");
     setActiveSource("All");
-    setEnabledSeverities(severityOrder);
+    setActiveSeverity("All");
     setSelectedIncidentId(null);
     setDetailIncident(null);
   };
 
-  const toggleSeverity = (severity: Severity) => {
-    setEnabledSeverities((current) => {
-      if (current.includes(severity) && current.length > 1) return current.filter((item) => item !== severity);
-      if (current.includes(severity)) return current;
-      return severityOrder.filter((item) => item === severity || current.includes(item));
-    });
-  };
-
-  const toggleAllSeverities = () => {
-    setEnabledSeverities(severityOrder);
+  const selectSeverity = (severity: Severity | "All") => {
+    setActiveSeverity((current) => (current === severity ? "All" : severity));
   };
 
   const openIncidentDetail = (incident: Incident) => {
@@ -929,37 +924,22 @@ function App() {
                     ))}
                   </div>
                   <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                    <button
-                      className={cn(
-                        "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                        enabledSeverities.length === severityOrder.length
-                          ? "border-cyan-400/60 bg-cyan-400/12 text-cyan-200"
-                          : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
-                      )}
-                      onClick={() => {
-                        toggleAllSeverities();
-                        setDetailIncident(null);
-                      }}
-                      type="button"
-                    >
-                      All
-                    </button>
-                    {severityOrder.map((severity) => (
+                    {severityFilters.map((severity) => (
                       <button
                         className={cn(
                           "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                          enabledSeverities.includes(severity)
-                            ? "border-cyan-400/60 bg-cyan-400/12 text-cyan-200"
-                            : "border-slate-800 bg-slate-950/50 text-slate-400 hover:text-slate-100",
+                          activeSeverity === severity
+                            ? "border-cyan-300 bg-cyan-400 text-slate-950 shadow-[0_0_18px_rgba(6,182,212,0.28)]"
+                            : "border-cyan-400/30 bg-slate-950/50 text-cyan-200 hover:border-cyan-300/70 hover:bg-cyan-400/10",
                         )}
                         key={severity}
                         onClick={() => {
-                          toggleSeverity(severity);
+                          selectSeverity(severity);
                           setDetailIncident(null);
                         }}
                         type="button"
                       >
-                        {severity.charAt(0) + severity.slice(1).toLowerCase()}
+                        {severity === "All" ? "All" : severity.charAt(0) + severity.slice(1).toLowerCase()}
                       </button>
                     ))}
                   </div>
