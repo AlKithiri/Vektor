@@ -21,7 +21,6 @@ import {
   RotateCcw,
   SearchCode,
   Settings,
-  Shield,
   ShieldAlert,
   Siren,
   SlidersHorizontal,
@@ -597,8 +596,12 @@ function App() {
       <div className="relative flex min-h-screen flex-col lg:flex-row">
         <aside className="z-30 border-b border-slate-800/80 bg-[#0d1117]/95 px-4 py-3 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
           <div className="flex items-center gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 shadow-[0_0_24px_rgba(6,182,212,0.25)]">
-              <Shield className="size-5 text-cyan-300" />
+            <div className="grid size-10 shrink-0 place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 p-1 shadow-[0_0_24px_rgba(6,182,212,0.25)]">
+              <img
+                alt="BreachFeed logo"
+                className="size-full rounded-sm object-contain"
+                src="/BreachLogo.png"
+              />
             </div>
             <div className="min-w-0">
               <p className="truncate text-lg font-black tracking-wide text-white">BreachFeed</p>
