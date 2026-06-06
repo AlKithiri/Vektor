@@ -17,6 +17,7 @@ dist-ssr
 *service-account*.json
 *serviceAccount*.json
 service-account.json
+VEKTOR_SUMMARY.txt
 
 # Editor directories and files
 .vscode/*

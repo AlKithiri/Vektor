@@ -1,6 +1,11 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
 
+/**
+ * Compact pill used for source names, severity labels, and lightweight metadata.
+ * Callers can pass extra classes to color-code the badge while preserving the
+ * shared sizing, casing, and border treatment.
+ */
 export function Badge({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return (
     <span

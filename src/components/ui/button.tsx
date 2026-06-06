@@ -8,6 +8,8 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   active?: boolean;
 };
 
+// Centralizes the handful of button treatments used by the dashboard controls.
+// Keeping variants here avoids repeating long Tailwind strings in App.tsx.
 const variantClass: Record<ButtonVariant, string> = {
   default:
     "border border-cyan-400/30 bg-cyan-400/12 text-cyan-100 hover:border-cyan-300/70 hover:bg-cyan-400/20",
@@ -19,6 +21,11 @@ const variantClass: Record<ButtonVariant, string> = {
     "border border-slate-800 bg-slate-950/80 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100",
 };
 
+/**
+ * Small local button primitive used for nav actions, filters, and globe controls.
+ * It intentionally stays close to a native button so all standard button props
+ * and accessibility attributes pass through unchanged.
+ */
 export function Button({
   className,
   variant = "default",

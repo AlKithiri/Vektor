@@ -51,21 +51,7 @@ npm run preview
 
 ## Screenshots
 
-### Dashboard Overview
-
-![Dashboard Overview screenshot placeholder](docs/screenshots/dashboard-overview.png)
-
-### Globe Interactions
-
-![Globe Interactions screenshot placeholder](docs/screenshots/globe-interactions.png)
-
-### Live Incident Feed
-
-![Live Incident Feed screenshot placeholder](docs/screenshots/live-incident-feed.png)
-
-### Mobile View
-
-![Mobile View screenshot placeholder](docs/screenshots/mobile-view.png)
+![Vektor dashboard](docs/screenshots/vektor-dashboard.png)
 
 ## Notes
 

@@ -31,8 +31,11 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 
+// The globe is by far the heaviest dependency, so it is split into its own lazy
+// chunk and loaded only after the main dashboard shell has mounted.
 const Globe = lazy(() => import("react-globe.gl"));
 
+// Domain model types keep RSS-derived data explicit after it has been normalized.
 type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 type SourceName = "The Hacker News" | "Bleeping Computer" | "Krebs on Security" | "CISA Alerts";
 type NavId =
@@ -100,6 +103,18 @@ type ArcDatum = {
   color: string[];
 };
 
+type MaterialWithTextureSlots = {
+  dispose?: () => void;
+  map?: { dispose?: () => void };
+  bumpMap?: { dispose?: () => void };
+  normalMap?: { dispose?: () => void };
+  roughnessMap?: { dispose?: () => void };
+  metalnessMap?: { dispose?: () => void };
+  emissiveMap?: { dispose?: () => void };
+  alphaMap?: { dispose?: () => void };
+  envMap?: { dispose?: () => void };
+};
+
 type SourceStatus = {
   source: SourceName;
   state: "loading" | "online" | "error";
@@ -112,6 +127,7 @@ type FeedBatch = {
   statuses: SourceStatus[];
 };
 
+// Public RSS sources are fetched in the browser through rss2json; no database or server API is used.
 const RSS_SOURCES: { name: SourceName; url: string }[] = [
   { name: "The Hacker News", url: "https://feeds.feedburner.com/TheHackersNews" },
   { name: "Bleeping Computer", url: "https://www.bleepingcomputer.com/feed/" },
@@ -119,6 +135,8 @@ const RSS_SOURCES: { name: SourceName; url: string }[] = [
   { name: "CISA Alerts", url: "https://www.cisa.gov/cybersecurity-advisories/all.xml" },
 ];
 
+// Country names and aliases drive marker placement. Aliases include agencies,
+// capitals, actor names, and common geopolitical shorthand seen in cyber news.
 const COUNTRIES: Country[] = [
   { name: "United States", label: "USA", aliases: ["USA", "U.S.", "US", "America", "American", "Washington", "Pentagon", "White House", "FBI", "NSA", "CISA", "DHS", "Federal", "Congress", "Capitol Hill", "Treasury", "DoD", "Department of Defense"], lat: 38, lng: -97 },
   { name: "Canada", aliases: ["Canadian", "Ottawa", "Toronto", "RCMP", "CSE", "CSIS"], lat: 56.13, lng: -106.35 },
@@ -169,8 +187,10 @@ const severityColors: Record<Severity, string> = {
   LOW: "#6b7280",
 };
 
+// Stat cards use different top-border accents so the bar feels less templated.
 const statAccents = ["#06b6d4", "#dc2626", "#22c55e", "#3b82f6"];
 
+// Sidebar navigation doubles as a content filter; each item maps to sectionMatches().
 const navItems: { id: NavId; label: string; icon: typeof Home; description: string }[] = [
   { id: "dashboard", label: "Dashboard", icon: Home, description: "All live incidents" },
   { id: "incidents", label: "Incidents", icon: Siren, description: "High-impact alerts" },
@@ -186,6 +206,17 @@ const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 const severityFilters: (Severity | "All")[] = ["All", ...severityOrder];
 const countedNavIds: NavId[] = ["incidents", "intel", "actors", "malware", "vulnerabilities", "reports"];
 
+// Runtime caps keep the local dev experience lighter when many incidents arrive.
+const MAX_ACTIVE_ARCS = 20;
+const ARC_ROTATION_INTERVAL_MS = 10_000;
+const VIRTUAL_FEED_THRESHOLD = 50;
+const FEED_CARD_ESTIMATE_PX = 188;
+const FEED_VIRTUAL_BUFFER = 6;
+
+/**
+ * Removes HTML and common entities from RSS fields so descriptions, titles, and
+ * keyword scans operate on readable plain text instead of feed markup.
+ */
 const stripHtml = (value: string) =>
   value
     .replace(/<[^>]*>/g, " ")
@@ -196,6 +227,10 @@ const stripHtml = (value: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/**
+ * Escapes text before injecting it into the globe tooltip HTML string.
+ * react-globe.gl expects label markup, so user-facing feed values need escaping.
+ */
 const escapeHtml = (value: string) =>
   value
     .replace(/&/g, "&amp;")
@@ -204,6 +239,11 @@ const escapeHtml = (value: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 
+/**
+ * Assigns a severity label using simple deterministic keyword rules.
+ * The categories are intentionally transparent because the feeds are public RSS,
+ * not a scored threat-intelligence API.
+ */
 function getSeverity(text: string): Severity {
   const content = text.toLowerCase();
   if (["ransomware", "zero-day", "nation-state", "critical infrastructure"].some((word) => content.includes(word))) {
@@ -218,6 +258,11 @@ function getSeverity(text: string): Severity {
   return "LOW";
 }
 
+/**
+ * Finds the first country or alias mention in a combined article text blob.
+ * When multiple countries appear, the earliest clear mention wins so the marker
+ * follows the article's primary subject rather than a later comparison.
+ */
 function detectCountry(text: string) {
   const content = text.toLowerCase();
   const matches = COUNTRIES.flatMap((country) => {
@@ -234,6 +279,11 @@ function detectCountry(text: string) {
   return matches.sort((a, b) => a.index - b.index)[0]?.country;
 }
 
+/**
+ * Produces a compact incident category for feed metadata and detail panels.
+ * This is separate from severity because category describes the attack type,
+ * while severity describes impact/urgency.
+ */
 function getCategory(text: string) {
   const value = text.toLowerCase();
   if (value.includes("ransomware")) return "Ransomware";
@@ -245,6 +295,10 @@ function getCategory(text: string) {
   return "Threat Intel";
 }
 
+/**
+ * Normalizes RSS category tokens into human-readable labels when the feed
+ * provides useful taxonomy metadata.
+ */
 function toTitleCase(value: string) {
   return value
     .split(/[\s_-]+/)
@@ -253,6 +307,10 @@ function toTitleCase(value: string) {
     .join(" ");
 }
 
+/**
+ * Extracts the first meaningful category-like value from rss2json item fields.
+ * Feeds use inconsistent names, so category, categories, and tags are all checked.
+ */
 function getRssCategory(item: RssItem) {
   const rawValues = [item.category, item.categories, item.tags].flatMap((value) => {
     if (!value) return [];
@@ -266,6 +324,10 @@ function getRssCategory(item: RssItem) {
   return meaningful ? toTitleCase(meaningful) : null;
 }
 
+/**
+ * Creates a stable fake IP-style identifier from an article seed.
+ * It gives the UI a SOC-console feel without pretending to expose real IP data.
+ */
 function makeIpId(seed: string) {
   let hash = 0;
   for (const character of seed) hash = (hash << 5) - hash + character.charCodeAt(0);
@@ -273,6 +335,11 @@ function makeIpId(seed: string) {
   return `${octets[0]}.${octets[1]}.${octets[2]}.${octets[3]}`;
 }
 
+/**
+ * Converts one raw rss2json item into the internal Incident shape used by the UI.
+ * This is where title/description cleanup, severity, country detection, category,
+ * and deterministic IDs are attached.
+ */
 function normalizeItem(item: RssItem, source: SourceName): Incident | null {
   if (!item.title) return null;
   const title = stripHtml(item.title);
@@ -333,6 +400,9 @@ const fallbackIncidents: Incident[] = [
   },
 ];
 
+/**
+ * Formats relative timestamps for dense feed cards where full dates would add noise.
+ */
 function formatTime(date: Date) {
   const diff = Date.now() - date.getTime();
   if (diff < 60_000) return "just now";
@@ -341,6 +411,9 @@ function formatTime(date: Date) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/**
+ * Formats a full timestamp for the detail panel where exact publication time matters.
+ */
 function formatPublishedTime(date: Date) {
   return date.toLocaleString(undefined, {
     dateStyle: "medium",
@@ -348,9 +421,14 @@ function formatPublishedTime(date: Date) {
   });
 }
 
+/**
+ * Creates arc connections between mapped incidents on the globe.
+ * The caller decides how many arcs are actively animated so this can return all
+ * available candidates without forcing the GPU to render every one.
+ */
 function buildArcs(markers: Incident[]): ArcDatum[] {
   if (markers.length < 2) return [];
-  return markers.slice(0, 12).map((incident, index) => {
+  return markers.map((incident, index) => {
     const target = markers[(index + 3) % markers.length] ?? markers[(index + 1) % markers.length] ?? incident;
     return {
       startLat: incident.country!.lat,
@@ -362,6 +440,53 @@ function buildArcs(markers: Incident[]): ArcDatum[] {
   });
 }
 
+/**
+ * Returns a fixed-size rotating window from an array.
+ * Used for arcs so long incident lists animate in batches instead of all at once.
+ */
+function getRotatingSlice<T>(items: T[], startIndex: number, count: number) {
+  if (items.length <= count) return items;
+  return Array.from({ length: count }, (_, offset) => items[(startIndex + offset) % items.length]);
+}
+
+/**
+ * Disposes a Three.js material and any common texture slots it owns.
+ * The globe library creates WebGL resources outside React's normal lifecycle.
+ */
+function disposeMaterial(material: MaterialWithTextureSlots) {
+  material.map?.dispose?.();
+  material.bumpMap?.dispose?.();
+  material.normalMap?.dispose?.();
+  material.roughnessMap?.dispose?.();
+  material.metalnessMap?.dispose?.();
+  material.emissiveMap?.dispose?.();
+  material.alphaMap?.dispose?.();
+  material.envMap?.dispose?.();
+  material.dispose?.();
+}
+
+/**
+ * Walks the globe scene and releases geometries, materials, textures, and renderer
+ * resources when the component unmounts.
+ */
+function disposeGlobeResources(globe: any) {
+  const scene = globe?.scene?.();
+  scene?.traverse?.((object: any) => {
+    object.geometry?.dispose?.();
+    if (Array.isArray(object.material)) {
+      object.material.forEach(disposeMaterial);
+    } else if (object.material) {
+      disposeMaterial(object.material);
+    }
+  });
+
+  globe?.renderer?.()?.dispose?.();
+}
+
+/**
+ * Calculates great-circle angular distance between the current camera focus and
+ * a country marker. Labels use this to avoid showing far-side countries.
+ */
 function angularDistance(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const toRad = (value: number) => (value * Math.PI) / 180;
   const lat1 = toRad(a.lat);
@@ -374,6 +499,10 @@ function angularDistance(a: { lat: number; lng: number }, b: { lat: number; lng:
   return 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * (180 / Math.PI);
 }
 
+/**
+ * Builds the small HTML label that floats above mapped countries.
+ * react-globe.gl expects a DOM node for htmlElement layers.
+ */
 function countryLabelElement(label: CountryLabel) {
   const element = document.createElement("div");
   element.textContent = `${label.country.label ?? label.country.name} (${label.count})`;
@@ -394,6 +523,10 @@ function countryLabelElement(label: CountryLabel) {
   return element;
 }
 
+/**
+ * Tracks browser viewport dimensions so the globe can be sized without layout
+ * thrashing or hard-coded desktop assumptions.
+ */
 function useViewport() {
   const [viewport, setViewport] = useState({
     width: typeof window === "undefined" ? 1200 : window.innerWidth,
@@ -411,10 +544,17 @@ function useViewport() {
   return viewport;
 }
 
+/**
+ * Combines searchable incident fields for section filtering.
+ */
 function textForIncident(incident: Incident) {
   return `${incident.title} ${incident.description} ${incident.category} ${incident.source}`.toLowerCase();
 }
 
+/**
+ * Maps sidebar sections to incident predicates.
+ * These are intentionally heuristic because RSS feeds do not share a strict schema.
+ */
 function sectionMatches(incident: Incident, section: NavId) {
   const text = textForIncident(incident);
   switch (section) {
@@ -435,6 +575,9 @@ function sectionMatches(incident: Incident, section: NavId) {
   }
 }
 
+/**
+ * Generates escaped HTML for react-globe.gl point hover labels.
+ */
 function markerTooltip(incident: Incident) {
   return `
     <div style="max-width: 290px; border: 1px solid rgba(6,182,212,.35); border-left: 4px solid ${severityColors[incident.severity]}; background: rgba(13,17,23,.96); color: #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.45), 0 0 30px rgba(6,182,212,.16); font-family: Inter, system-ui, sans-serif;">
@@ -448,12 +591,17 @@ function markerTooltip(incident: Incident) {
   `;
 }
 
-async function fetchIncidentBatch(): Promise<FeedBatch> {
+/**
+ * Fetches all configured RSS sources, normalizes their items, and deduplicates by title.
+ * An AbortSignal is accepted so unmounts and overlapping refreshes do not leave
+ * network requests running in the background.
+ */
+async function fetchIncidentBatch(signal?: AbortSignal): Promise<FeedBatch> {
   const feeds = await Promise.all(
     RSS_SOURCES.map(async (source) => {
       const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}`;
       try {
-        const response = await fetch(endpoint);
+        const response = await fetch(endpoint, { signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = (await response.json()) as RssResponse;
         const items = (data.items ?? []).map((item) => normalizeItem(item, source.name)).filter(Boolean) as Incident[];
@@ -462,6 +610,7 @@ async function fetchIncidentBatch(): Promise<FeedBatch> {
           items,
         };
       } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
         return {
           status: {
             source: source.name,
@@ -483,6 +632,10 @@ async function fetchIncidentBatch(): Promise<FeedBatch> {
   };
 }
 
+/**
+ * Inline Vektor mark used instead of an external logo asset.
+ * The sharp SVG beams echo vector/signal geometry and keep branding lightweight.
+ */
 function VektorLogo() {
   return (
     <svg aria-hidden="true" className="size-full drop-shadow-[0_0_10px_rgba(6,182,212,0.72)]" viewBox="0 0 44 44">
@@ -506,13 +659,24 @@ function VektorLogo() {
   );
 }
 
+/**
+ * Main dashboard component.
+ * Coordinates feed fetching, filters, globe state, detail panel state, memory
+ * cleanup, and responsive layout in one place because the UI is a single-screen app.
+ */
 function App() {
+  // Refs hold imperative objects and pending async work that should not trigger renders.
   const globeRef = useRef<any>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const incidentsRef = useRef<Incident[]>([]);
   const refreshMessageTimeoutRef = useRef<number | null>(null);
+  const focusScrollTimeoutRef = useRef<number | null>(null);
+  const initialFetchAbortRef = useRef<AbortController | null>(null);
+  const refreshFetchAbortRef = useRef<AbortController | null>(null);
   const viewport = useViewport();
+
+  // User-facing state: fetched incidents, active filters, selected items, and source health.
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [activeSource, setActiveSource] = useState<SourceName | "All">("All");
   const [activeSection, setActiveSection] = useState<NavId>("dashboard");
@@ -525,60 +689,110 @@ function App() {
   const [refreshMessage, setRefreshMessage] = useState("");
   const [activeSeverity, setActiveSeverity] = useState<Severity | "All">("All");
   const [globePov, setGlobePov] = useState<GlobePov>({ lat: 24, lng: 18, altitude: 2.15 });
+  const [pageVisible, setPageVisible] = useState(() => (typeof document === "undefined" ? true : !document.hidden));
+  const [arcStartIndex, setArcStartIndex] = useState(0);
+  const [feedScrollTop, setFeedScrollTop] = useState(0);
+  const [feedViewportHeight, setFeedViewportHeight] = useState(0);
   const [sourceStatus, setSourceStatus] = useState<SourceStatus[]>(
     RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })),
   );
 
+  // Keeps refresh polling callbacks pointed at the newest incident list without
+  // restarting the interval every time incidents change.
   useEffect(() => {
     incidentsRef.current = incidents;
   }, [incidents]);
 
+  // Initial RSS sync. The abort controller prevents state updates after unmount
+  // and keeps fetch work from surviving React StrictMode remounts in development.
   useEffect(() => {
+    const abortController = new AbortController();
+    initialFetchAbortRef.current = abortController;
+    let mounted = true;
+
     async function loadFeeds() {
       setLoading(true);
       setUsingFallback(false);
       setSourceStatus(RSS_SOURCES.map((source) => ({ source: source.name, state: "loading", count: 0 })));
 
-      const batch = await fetchIncidentBatch();
-      setSourceStatus(batch.statuses);
-      setUsingFallback(batch.incidents.length === 0);
-      setIncidents(batch.incidents.length ? batch.incidents : fallbackIncidents);
-      setLastUpdatedAt(new Date());
-      setLoading(false);
+      try {
+        const batch = await fetchIncidentBatch(abortController.signal);
+        if (!mounted || abortController.signal.aborted) return;
+        setSourceStatus(batch.statuses);
+        setUsingFallback(batch.incidents.length === 0);
+        setIncidents(batch.incidents.length ? batch.incidents : fallbackIncidents);
+        setLastUpdatedAt(new Date());
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          setUsingFallback(true);
+          setIncidents(fallbackIncidents);
+        }
+      } finally {
+        if (mounted && !abortController.signal.aborted) setLoading(false);
+      }
     }
 
     loadFeeds();
+
+    return () => {
+      mounted = false;
+      abortController.abort();
+      initialFetchAbortRef.current = null;
+    };
   }, []);
 
+  // Periodic feed refresh. Each refresh cancels any previous in-flight refresh so
+  // slow RSS proxy calls cannot pile up over time.
   useEffect(() => {
     const intervalId = window.setInterval(async () => {
-      const batch = await fetchIncidentBatch();
-      setSourceStatus(batch.statuses);
-      setLastUpdatedAt(new Date());
+      refreshFetchAbortRef.current?.abort();
+      const abortController = new AbortController();
+      refreshFetchAbortRef.current = abortController;
 
-      if (batch.incidents.length === 0) return;
+      try {
+        const batch = await fetchIncidentBatch(abortController.signal);
+        if (abortController.signal.aborted) return;
+        setSourceStatus(batch.statuses);
+        setLastUpdatedAt(new Date());
 
-      setUsingFallback(false);
-      const currentTitles = new Set(incidentsRef.current.map((incident) => incident.title.toLowerCase()));
-      const hasNewIncidents = batch.incidents.some((incident) => !currentTitles.has(incident.title.toLowerCase()));
-      if (hasNewIncidents) {
-        setRefreshMessage("Updated just now");
-        if (refreshMessageTimeoutRef.current) window.clearTimeout(refreshMessageTimeoutRef.current);
-        refreshMessageTimeoutRef.current = window.setTimeout(() => setRefreshMessage(""), 4500);
-        setIncidents(batch.incidents);
+        if (batch.incidents.length === 0) return;
+
+        setUsingFallback(false);
+        const currentTitles = new Set(incidentsRef.current.map((incident) => incident.title.toLowerCase()));
+        const hasNewIncidents = batch.incidents.some((incident) => !currentTitles.has(incident.title.toLowerCase()));
+        if (hasNewIncidents) {
+          setRefreshMessage("Updated just now");
+          if (refreshMessageTimeoutRef.current) window.clearTimeout(refreshMessageTimeoutRef.current);
+          refreshMessageTimeoutRef.current = window.setTimeout(() => setRefreshMessage(""), 4500);
+          setIncidents(batch.incidents);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          setSourceStatus((current) =>
+            current.map((source) => ({ ...source, state: source.state === "loading" ? "error" : source.state })),
+          );
+        }
+      } finally {
+        if (refreshFetchAbortRef.current === abortController) refreshFetchAbortRef.current = null;
       }
     }, 300_000);
 
     return () => {
       window.clearInterval(intervalId);
       if (refreshMessageTimeoutRef.current) window.clearTimeout(refreshMessageTimeoutRef.current);
+      refreshFetchAbortRef.current?.abort();
+      refreshFetchAbortRef.current = null;
     };
   }, []);
 
+  /**
+   * Applies globe control defaults whenever the globe instance is ready.
+   * Auto-rotation is tied to page visibility so hidden tabs stop spending GPU time.
+   */
   const configureGlobe = () => {
     const controls = globeRef.current?.controls();
     if (controls) {
-      controls.autoRotate = true;
+      controls.autoRotate = pageVisible;
       controls.autoRotateSpeed = 0.45;
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
@@ -592,6 +806,39 @@ function App() {
     configureGlobe();
   }, []);
 
+  // Page Visibility API: pause globe movement and animated overlays while hidden.
+  useEffect(() => {
+    const handleVisibilityChange = () => setPageVisible(!document.hidden);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
+
+  // Keep existing globe controls synchronized when visibility changes after mount.
+  useEffect(() => {
+    const controls = globeRef.current?.controls();
+    if (controls) controls.autoRotate = pageVisible;
+  }, [pageVisible]);
+
+  // Rotate active arc batches only while visible. Hidden tabs render no animated arcs.
+  useEffect(() => {
+    if (!pageVisible) return;
+    const intervalId = window.setInterval(() => {
+      setArcStartIndex((current) => current + MAX_ACTIVE_ARCS);
+    }, ARC_ROTATION_INTERVAL_MS);
+    return () => window.clearInterval(intervalId);
+  }, [pageVisible]);
+
+  // Explicitly release WebGL resources and pending scroll timers when React unmounts.
+  useEffect(() => {
+    return () => {
+      if (focusScrollTimeoutRef.current) window.clearTimeout(focusScrollTimeoutRef.current);
+      disposeGlobeResources(globeRef.current);
+      globeRef.current = null;
+    };
+  }, []);
+
+  // Derived view state applies filters in stages so each UI surface can reuse the
+  // right intermediate result: source counts, nav counts, globe markers, and feed cards.
   const activeNav = navItems.find((item) => item.id === activeSection) ?? navItems[0];
   const sourceFiltered = useMemo(
     () => incidents.filter((incident) => activeSource === "All" || incident.source === activeSource),
@@ -611,7 +858,11 @@ function App() {
     () => sectionFiltered.filter((incident) => activeSeverity === "All" || incident.severity === activeSeverity),
     [activeSeverity, sectionFiltered],
   );
+
+  // Globe markers require a detected country; unmapped incidents remain feed-only.
   const markerIncidents = useMemo(() => filteredIncidents.filter((incident) => incident.country), [filteredIncidents]);
+
+  // Country labels group active mapped incidents so the globe displays counts like "USA (12)".
   const countryLabels = useMemo(() => {
     const grouped = new Map<string, CountryLabel>();
     for (const incident of markerIncidents) {
@@ -624,6 +875,9 @@ function App() {
     }
     return Array.from(grouped.values());
   }, [markerIncidents]);
+
+  // Label clutter is controlled by camera position and zoom level, then capped to
+  // the highest-signal nearby countries.
   const visibleCountryLabels = useMemo(() => {
     const maxDistance = globePov.altitude < 1.55 ? 58 : globePov.altitude < 2.05 ? 42 : 28;
     return countryLabels
@@ -636,7 +890,23 @@ function App() {
       .slice(0, globePov.altitude < 1.55 ? 10 : 6)
       .map((item) => item.label);
   }, [countryLabels, globePov]);
+
+  // Arc/ring datasets are intentionally bounded and hidden when the page is not visible.
   const arcs = useMemo(() => buildArcs(markerIncidents), [markerIncidents]);
+  const activeArcs = useMemo(() => {
+    if (!pageVisible || viewMode === "Heatmap") return [];
+    const sourceArcs = viewMode === "Connections" ? arcs : arcs.slice(0, 6);
+    return getRotatingSlice(sourceArcs, arcStartIndex % Math.max(sourceArcs.length, 1), Math.min(MAX_ACTIVE_ARCS, sourceArcs.length));
+  }, [arcStartIndex, arcs, pageVisible, viewMode]);
+  const activeRings = useMemo(
+    () =>
+      pageVisible && (viewMode === "Heatmap" || selectedIncidentId)
+        ? markerIncidents.filter((incident) => viewMode === "Heatmap" || incident.id === selectedIncidentId)
+        : [],
+    [markerIncidents, pageVisible, selectedIncidentId, viewMode],
+  );
+
+  // Stats are calculated from real fetched data where possible; no fake deltas are shown.
   const affectedRegions = new Set(markerIncidents.map((incident) => incident.country?.name)).size;
   const todayCount = usingFallback
     ? 0
@@ -653,6 +923,47 @@ function App() {
   const globeWidth = Math.max(320, viewport.width > 1024 ? viewport.width - 684 : viewport.width);
   const globeHeight = viewport.width > 1024 ? Math.max(560, viewport.height - 142) : 560;
 
+  // Feed virtualization activates only for long lists so normal small feeds keep
+  // simple DOM behavior, while large feeds render a visible slice plus spacer rows.
+  const virtualizeFeed = !loading && filteredIncidents.length > VIRTUAL_FEED_THRESHOLD;
+  const feedVisibleRange = useMemo(() => {
+    if (!virtualizeFeed) return { start: 0, end: filteredIncidents.length };
+    const visibleHeight = feedViewportHeight || (viewport.width > 1024 ? Math.max(420, viewport.height - 190) : 520);
+    const start = Math.max(0, Math.floor(feedScrollTop / FEED_CARD_ESTIMATE_PX) - FEED_VIRTUAL_BUFFER);
+    const end = Math.min(
+      filteredIncidents.length,
+      Math.ceil((feedScrollTop + visibleHeight) / FEED_CARD_ESTIMATE_PX) + FEED_VIRTUAL_BUFFER,
+    );
+    return { start, end };
+  }, [feedScrollTop, feedViewportHeight, filteredIncidents.length, virtualizeFeed, viewport.height, viewport.width]);
+  const renderedFeedIncidents = virtualizeFeed
+    ? filteredIncidents.slice(feedVisibleRange.start, feedVisibleRange.end)
+    : filteredIncidents;
+  const feedTopSpacer = virtualizeFeed ? feedVisibleRange.start * FEED_CARD_ESTIMATE_PX : 0;
+  const feedBottomSpacer = virtualizeFeed ? Math.max(0, (filteredIncidents.length - feedVisibleRange.end) * FEED_CARD_ESTIMATE_PX) : 0;
+
+  // Feed height feeds the virtualization math; resize handling keeps it accurate
+  // across desktop/mobile layout switches.
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    const updateFeedHeight = () => setFeedViewportHeight(feed.clientHeight);
+    updateFeedHeight();
+    window.addEventListener("resize", updateFeedHeight);
+    return () => window.removeEventListener("resize", updateFeedHeight);
+  }, [detailIncident, viewport.width]);
+
+  // Filter changes reset feed scroll so the user starts at the newest matching incident.
+  useEffect(() => {
+    setFeedScrollTop(0);
+    if (feedRef.current) feedRef.current.scrollTop = 0;
+  }, [activeSection, activeSeverity, activeSource]);
+
+  /**
+   * Selects an incident and, when mapped, moves the globe camera to its country.
+   * For virtualized feeds, the list jumps near the card before scrollIntoView runs
+   * so the target DOM node has a chance to mount.
+   */
   const focusIncident = (incident: Incident, shouldScroll = true) => {
     setSelectedIncidentId(incident.id);
     if (incident.country) {
@@ -661,12 +972,26 @@ function App() {
       globeRef.current?.pointOfView(nextPov, 1000);
     }
     if (shouldScroll) {
-      window.setTimeout(() => {
+      if (virtualizeFeed) {
+        const incidentIndex = filteredIncidents.findIndex((item) => item.id === incident.id);
+        if (incidentIndex >= 0 && feedRef.current) {
+          const nextScrollTop = Math.max(0, incidentIndex * FEED_CARD_ESTIMATE_PX - FEED_CARD_ESTIMATE_PX);
+          feedRef.current.scrollTop = nextScrollTop;
+          setFeedScrollTop(nextScrollTop);
+        }
+      }
+      if (focusScrollTimeoutRef.current) window.clearTimeout(focusScrollTimeoutRef.current);
+      focusScrollTimeoutRef.current = window.setTimeout(() => {
         cardRefs.current[incident.id]?.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusScrollTimeoutRef.current = null;
       }, 80);
     }
   };
 
+  /**
+   * Handles globe marker clicks and resets filters if the chosen marker would
+   * otherwise be hidden from the feed.
+   */
   const handleMarkerClick = (incident: object) => {
     const selected = incident as Incident;
     setDetailIncident(null);
@@ -678,6 +1003,9 @@ function App() {
     focusIncident(selected);
   };
 
+  /**
+   * Restores the broadest dashboard view and clears selected/detail state.
+   */
   const resetFilters = () => {
     setActiveSection("dashboard");
     setActiveSource("All");
@@ -686,10 +1014,16 @@ function App() {
     setDetailIncident(null);
   };
 
+  /**
+   * Enforces single-select severity pills; clicking the active pill returns to All.
+   */
   const selectSeverity = (severity: Severity | "All") => {
     setActiveSeverity((current) => (current === severity ? "All" : severity));
   };
 
+  /**
+   * Opens the detail rail while keeping globe selection synchronized.
+   */
   const openIncidentDetail = (incident: Incident) => {
     focusIncident(incident, false);
     setDetailIncident(incident);
@@ -697,9 +1031,11 @@ function App() {
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-[#0a0a0f] text-slate-100">
+      {/* Background layers add texture/glow independently from layout content. */}
       <div className="breach-bg-texture pointer-events-none fixed inset-0 opacity-70" />
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_45%_40%,rgba(6,182,212,0.15),transparent_32%),linear-gradient(135deg,rgba(59,130,246,0.08),transparent_28%)]" />
       <div className="relative flex min-h-screen flex-col lg:flex-row">
+        {/* Sidebar owns branding, section filters, source-derived counts, and system status. */}
         <aside className="z-30 border-b border-slate-800/80 bg-[#0d1117]/95 px-4 py-3 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
           <div className="flex items-center gap-3">
             <div className="grid size-10 shrink-0 -rotate-[1.5deg] place-items-center rounded-md border border-cyan-400/40 bg-cyan-400/10 p-1 shadow-[0_0_18px_rgba(6,182,212,0.18),0_0_42px_rgba(6,182,212,0.11)]">
@@ -755,6 +1091,7 @@ function App() {
         </aside>
 
         <section className="flex min-h-screen flex-1 flex-col lg:ml-64 lg:mr-[420px]">
+          {/* Top stats summarize the active incident view without fake comparison deltas. */}
           <div className="grid gap-3 border-b border-slate-800/80 bg-[#0a0a0f]/86 p-4 backdrop-blur sm:grid-cols-2 xl:grid-cols-4">
             {stats.map((stat, index) => {
               const Icon = stat.icon;
@@ -776,7 +1113,9 @@ function App() {
             })}
           </div>
 
+          {/* Globe workspace visualizes only incidents with detected countries. */}
           <div className="relative min-h-[560px] flex-1 overflow-hidden">
+            {/* Status overlay explains the current section/filter context and feed health. */}
             <div className="absolute left-4 right-4 top-4 z-10 max-w-xl rounded-md border border-slate-800 bg-[#111318]/80 px-4 py-3 backdrop-blur sm:left-5 sm:right-auto">
               <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.16em] text-cyan-300">
                 <Activity className="size-4" />
@@ -816,6 +1155,7 @@ function App() {
                 </div>
               }
             >
+              {/* react-globe.gl renders Three.js globe layers: points, arcs, rings, and HTML labels. */}
               <Globe
                 ref={globeRef}
                 width={globeWidth}
@@ -842,13 +1182,13 @@ function App() {
                 }}
                 pointLabel={(incident) => markerTooltip(incident as Incident)}
                 pointsMerge={false}
-                arcsData={viewMode === "Heatmap" ? [] : viewMode === "Connections" ? arcs : arcs.slice(0, 6)}
+                arcsData={activeArcs}
                 arcColor="color"
                 arcDashLength={0.42}
                 arcDashGap={0.22}
-                arcDashAnimateTime={2200}
+                arcDashAnimateTime={pageVisible ? 2200 : 0}
                 arcStroke={0.55}
-                ringsData={viewMode === "Heatmap" || selectedIncidentId ? markerIncidents.filter((incident) => viewMode === "Heatmap" || incident.id === selectedIncidentId) : []}
+                ringsData={activeRings}
                 ringLat={(incident) => (incident as Incident).country!.lat}
                 ringLng={(incident) => (incident as Incident).country!.lng}
                 ringColor={(incident: object) => {
@@ -869,6 +1209,7 @@ function App() {
               />
             </Suspense>
 
+            {/* Integration diagnostics appear only in the Integrations section. */}
             {activeSection === "integrations" && (
               <div className="absolute right-4 top-4 z-10 grid w-[min(92vw,360px)] gap-2 rounded-md border border-slate-800 bg-[#0d1117]/90 p-3 backdrop-blur">
                 {sourceStatus.map((source) => (
@@ -891,6 +1232,7 @@ function App() {
               </div>
             )}
 
+            {/* Globe controls expose mode and camera operations without touching raw Three.js controls. */}
             <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-md border border-slate-800 bg-[#0d1117]/88 p-2 backdrop-blur">
               {["Globe", "Heatmap", "Connections"].map((mode) => (
                 <Button active={viewMode === mode} key={mode} onClick={() => setViewMode(mode)} variant="toggle">
@@ -940,6 +1282,7 @@ function App() {
                 <RotateCcw className="size-4" />
               </Button>
             </div>
+            {/* Simple legend differentiates very recent points from older mapped activity. */}
             <div className="absolute bottom-5 right-5 z-10 hidden rounded-md border border-slate-800 bg-[#0d1117]/88 p-3 text-xs text-slate-300 backdrop-blur sm:block">
               <div className="flex items-center gap-2"><span className="size-2 rounded-full bg-cyan-300 shadow-[0_0_12px_#06b6d4]" />Live Attacks</div>
               <div className="mt-2 flex items-center gap-2"><span className="size-2 rounded-full bg-blue-500 shadow-[0_0_12px_#3b82f6]" />Recent Activity</div>
@@ -947,6 +1290,7 @@ function App() {
           </div>
         </section>
 
+        {/* Right rail switches between virtualized feed cards and a single incident detail view. */}
         <aside className="z-20 overflow-hidden border-t border-slate-800 bg-[#0d1117]/96 lg:fixed lg:inset-y-0 lg:right-0 lg:w-[420px] lg:border-l lg:border-t-0">
           <AnimatePresence mode="wait">
             {detailIncident ? (
@@ -958,6 +1302,7 @@ function App() {
                 key="detail"
                 transition={{ duration: 0.28, ease: "easeOut" }}
               >
+                {/* Detail panel expands one incident with exact metadata and the original article link. */}
                 <div className="border-b border-slate-800 p-5">
                   <Button className="h-9" onClick={() => setDetailIncident(null)} variant="ghost">
                     <ArrowDown className="size-4 rotate-90" />
@@ -1032,6 +1377,7 @@ function App() {
                 transition={{ duration: 0.2, ease: "easeOut" }}
               >
                 <div className="border-b border-slate-800 p-5">
+                  {/* Feed header shows sync recency and offers a one-click reset for all filters. */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <span className={cn("live-dot-organic size-2 shrink-0 rounded-full shadow-[0_0_18px_currentColor]", loading ? "bg-cyan-400 text-cyan-400" : "bg-red-500 text-red-500")} />
@@ -1048,6 +1394,7 @@ function App() {
                       Reset
                     </Button>
                   </div>
+                  {/* Source filter is independent from severity and sidebar section filters. */}
                   <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
                     {(["All", ...RSS_SOURCES.map((source) => source.name)] as const).map((source) => (
                       <button
@@ -1069,6 +1416,7 @@ function App() {
                       </button>
                     ))}
                   </div>
+                  {/* Severity pills are single-select; All is represented by activeSeverity === "All". */}
                   <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                     {severityFilters.map((severity) => (
                       <button
@@ -1090,7 +1438,12 @@ function App() {
                     ))}
                   </div>
                 </div>
-                <div className="h-auto max-h-[70vh] overflow-y-auto p-4 lg:h-[calc(100vh-190px)] lg:max-h-none" ref={feedRef}>
+                <div
+                  className="h-auto max-h-[70vh] overflow-y-auto p-4 lg:h-[calc(100vh-190px)] lg:max-h-none"
+                  onScroll={(event) => setFeedScrollTop(event.currentTarget.scrollTop)}
+                  ref={feedRef}
+                >
+                  {/* Skeleton cards keep the feed rail stable while RSS sources synchronize. */}
                   {loading && (
                     <div className="grid gap-3">
                       {[0, 1, 2, 3].map((item) => (
@@ -1099,6 +1452,7 @@ function App() {
                     </div>
                   )}
 
+                  {/* Empty state appears after filters remove all available incidents. */}
                   {!loading && filteredIncidents.length === 0 && (
                     <div className="rounded-md border border-slate-800 bg-[#111318] p-6 text-center">
                       <TriangleAlert className="mx-auto size-8 text-cyan-300" />
@@ -1110,8 +1464,14 @@ function App() {
                     </div>
                   )}
 
+                  {/* Virtual spacers preserve scroll height while only visible card rows are mounted. */}
                   {!loading &&
-                    filteredIncidents.map((incident, index) => {
+                    virtualizeFeed && <div aria-hidden="true" style={{ height: feedTopSpacer }} />}
+
+                  {/* Feed cards are Framer Motion articles; long lists disable staggered delays for speed. */}
+                  {!loading &&
+                    renderedFeedIncidents.map((incident, index) => {
+                      const absoluteIndex = virtualizeFeed ? feedVisibleRange.start + index : index;
                       const fresh = Date.now() - incident.publishedAt.getTime() < 3_600_000;
                       const selected = selectedIncidentId === incident.id;
                       return (
@@ -1125,7 +1485,11 @@ function App() {
                           key={incident.id}
                           onClick={() => openIncidentDetail(incident)}
                           ref={(node) => {
-                            cardRefs.current[incident.id] = node;
+                            if (node) {
+                              cardRefs.current[incident.id] = node;
+                            } else {
+                              delete cardRefs.current[incident.id];
+                            }
                           }}
                           style={{
                             boxShadow:
@@ -1133,7 +1497,7 @@ function App() {
                                 ? `0 0 34px ${severityColors[incident.severity]}12`
                                 : undefined,
                           }}
-                          transition={{ delay: Math.min(index * 0.025, 0.35) }}
+                          transition={{ delay: virtualizeFeed ? 0 : Math.min(absoluteIndex * 0.025, 0.35) }}
                         >
                           <span
                             aria-hidden="true"
@@ -1169,6 +1533,10 @@ function App() {
                         </motion.article>
                       );
                     })}
+
+                  {/* Bottom spacer completes the virtualized scroll range. */}
+                  {!loading &&
+                    virtualizeFeed && <div aria-hidden="true" style={{ height: feedBottomSpacer }} />}
                 </div>
               </motion.div>
             )}

@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
+/* Use border-box globally so dense dashboard panels do not overflow when borders are added. */
 * {
   box-sizing: border-box;
 }
 
+/* The document background matches the app shell to prevent white flashes while React loads. */
 html {
   background: #0a0a0f;
 }
@@ -27,15 +29,18 @@ body {
     sans-serif;
 }
 
+/* Removes mobile tap flashes on interactive controls while preserving normal focus styles. */
 button,
 a {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* react-globe.gl renders to canvas; block layout avoids tiny inline gaps below it. */
 canvas {
   display: block;
 }
 
+/* Custom scrollbars keep the side feed and panels visually aligned with the cyber dashboard theme. */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -55,6 +60,7 @@ canvas {
   background: #06b6d4;
 }
 
+/* Tailwind v4 does not ship these line clamp helpers by default in this setup. */
 .line-clamp-1,
 .line-clamp-2 {
   display: -webkit-box;
@@ -70,6 +76,7 @@ canvas {
   -webkit-line-clamp: 2;
 }
 
+/* Barely visible dot/grid texture gives the dark background depth without becoming a decoration layer. */
 .breach-bg-texture {
   background-image:
     radial-gradient(circle at 1px 1px, rgba(6, 182, 212, 0.05) 1px, transparent 0),
@@ -81,10 +88,12 @@ canvas {
     64px 64px;
 }
 
+/* The irregular timing makes the live status dot feel less mechanically looped. */
 .live-dot-organic {
   animation: live-dot-organic 2.7s infinite;
 }
 
+/* Terminal-style cursor on feed headers reinforces the threat-monitoring console feel. */
 .terminal-cursor::after {
   content: "";
   display: inline-block;
@@ -97,6 +106,7 @@ canvas {
   opacity: 0.8;
 }
 
+/* Cursor blink uses a hard step so it reads like a terminal caret instead of a fade animation. */
 @keyframes terminal-cursor {
   0%,
   48% {
@@ -108,6 +118,7 @@ canvas {
   }
 }
 
+/* Organic pulse intentionally uses uneven keyframes rather than a symmetric CSS pulse. */
 @keyframes live-dot-organic {
   0%,
   61%,
@@ -133,6 +144,7 @@ canvas {
   }
 }
 
+/* Mobile layouts stack the globe/feed, so the body must never introduce horizontal scroll. */
 @media (max-width: 1023px) {
   body {
     overflow-x: hidden;
